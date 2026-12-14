@@ -22,10 +22,10 @@ based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [B
 Please note that this project is not free of bugs and that changing the behaviour of a browser can be risky and not
 without problems.
 
-## Kromite and Cromite (who edited it? ed edited it)
+## Kromite and Cromite (who edited it? it was ed. ed edited it)
 
-Kromite is a **separate application**, not an update of Cromite: you can keep Cromite and install Kromite next to it.
-The two browsers never share a profile, and Kromite does not import anything from Cromite or Chromium.
+kr0m1t3 is a **separate application**, not an update of kromite: you can keep kromite and install kr0m1t3 next to it.
+The two browsers never share a profile, and kr0m1t3 does not import anything from kromite orvCromite or Chromium.
 
 | | Cromite | Kromite |
 |---|---|---|
