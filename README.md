@@ -129,7 +129,7 @@ kr0m1t3 has no F-Droid repository yet.
 
 ### Auto-update on Android
 
-You will nit automatically receive notifications about new updates (and wont be able to install them) through the auto updater.
+You will not automatically receive notifications about new updates (and wont be able to install them) through the auto updater.
 You will not be asked whether you want to turn it on during the first start-upor at all.
 
 
