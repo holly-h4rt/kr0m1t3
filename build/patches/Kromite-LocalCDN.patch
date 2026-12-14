@@ -1,0 +1,4010 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 12 Dec 2026 22:54:55 +0000
+Subject: Serve common web libraries locally
+
+Kromite answers requests for popular libraries on public CDNs with
+identical copies built into the browser (Kromite-LocalCDN), so these CDNs
+do not see the pages that are visited. On by default, setting "Serve common
+web libraries locally" in the privacy settings (desktop and Android), flag
+chrome://flags/#localcdn.
+
+- URLLoaderFactory proxy appended after the extensions and eyeo proxies:
+  what they block stays blocked.
+- Served only for the exact manifest URL, GET without Range, script, style,
+  font or image destination matching the file, cross-origin initiator;
+  no-cors only when the CDN sends CORP cross-origin, cors only when it sends
+  ACAO * and without credentials. Headers reproduced as the CDN sends them.
+- The SHA-256 of the copy is checked each time; when the request has
+  integrity metadata, the copy must match it, otherwise the CDN answers.
+  Blink now passes the integrity metadata of the preload scanner and import
+  maps to the browser.
+- The response repeats the Content-Encoding, Content-Length and cache
+  headers of the CDN response (the body stays decoded, as the network
+  service passes it on), so that Blink reuses it from its memory cache as
+  it reuses the CDN copy.
+- The copy answers as the CDN copy would through the partitioned HTTP
+  cache: the first time in a partition (top-frame site and frame site, the
+  key of net::HttpCache), like a network response after a random realistic
+  delay (transferSize of the CDN, h2, connection timings); afterwards like
+  a cached response (transferSize 0, deliveryType "cache"). What the HTTP
+  cache would hold is kept in memory per profile, never on disk, and is
+  cleared with the HTTP cache.
+- The protocol (nextHopProtocol) is the one Chrome would use for the CDN
+  host, the same for all its copies in a pool of connections: h3 when QUIC
+  is enabled and a real response from the host, an Alt-Svc it sent, its DNS
+  HTTPS record in the host cache or, failing those, the record it
+  published, advertises HTTP/3; h2 otherwise.
+- At most 16 local responses are prepared at once; more go to the network.
+- Any failure sends the request to the network unchanged. No online update.
+- Unit tests, FuzzTest properties and a libFuzzer fuzzer
+  (components/localcdn).
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/android/chrome_java_sources.gni        |    1 +
+ .../res/xml/privacy_preferences_cromite.xml   |    5 +
+ .../privacy/settings/LocalCdnSettings.java    |   45 +
+ .../privacy/settings/PrivacySettings.java     |    3 +
+ chrome/app/generated_resources.grd            |    1 +
+ chrome/app/generated_resources.grd.gritdeps   |    1 +
+ chrome/app/kromite_localcdn_strings.grdp      |   11 +
+ chrome/browser/BUILD.gn                       |    3 +
+ .../adblock_chrome_content_browser_client.cc  |   32 +
+ .../adblock_chrome_content_browser_client.h   |   21 +
+ chrome/browser/browsing_data/BUILD.gn         |    1 +
+ .../chrome_browsing_data_remover_delegate.cc  |   11 +
+ .../api/settings_private/prefs_util.cc        |    3 +
+ chrome/browser/localcdn/localcdn_util.cc      |  228 ++++
+ chrome/browser/localcdn/localcdn_util.h       |   55 +
+ chrome/browser/prefs/browser_prefs.cc         |    2 +
+ .../privacy_page/privacy_page.html.ts         |    5 +
+ .../settings/privacy_page/privacy_page.ts     |    1 +
+ .../Kromite-LocalCDN.grdp                     |    9 +
+ .../settings_localized_strings_provider.cc    |    2 +
+ chrome/chrome_paks.gni                        |    2 +
+ chrome/common/pref_names.h                    |    5 +
+ components/localcdn/BUILD.gn                  |   94 ++
+ components/localcdn/DEPS                      |   17 +
+ components/localcdn/localcdn_integrity.cc     |  121 ++
+ components/localcdn/localcdn_integrity.h      |   36 +
+ components/localcdn/localcdn_manifest.cc      |   86 ++
+ components/localcdn/localcdn_manifest.h       |   88 ++
+ .../localcdn/localcdn_partition_memory.cc     |  119 ++
+ .../localcdn/localcdn_partition_memory.h      |  109 ++
+ components/localcdn/localcdn_policy.cc        |  293 +++++
+ components/localcdn/localcdn_policy.h         |  100 ++
+ components/localcdn/localcdn_unittest.cc      | 1067 +++++++++++++++++
+ components/localcdn/localcdn_url_fuzzer.cc    |   93 ++
+ .../localcdn/localcdn_url_loader_factory.cc   |  634 ++++++++++
+ .../localcdn/localcdn_url_loader_factory.h    |  179 +++
+ .../about_flags_cc/Kromite-LocalCDN.inc       |   13 +
+ .../browser_features_cc/Kromite-LocalCDN.inc  |    7 +
+ .../browser_features_h/Kromite-LocalCDN.inc   |    1 +
+ .../platform/loader/fetch/resource_fetcher.cc |   45 +
+ tools/gritsettings/resource_ids.spec          |    6 +
+ 41 files changed, 3555 insertions(+)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/LocalCdnSettings.java
+ create mode 100644 chrome/app/kromite_localcdn_strings.grdp
+ create mode 100644 chrome/browser/localcdn/localcdn_util.cc
+ create mode 100644 chrome/browser/localcdn/localcdn_util.h
+ create mode 100644 chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-LocalCDN.grdp
+ create mode 100644 components/localcdn/BUILD.gn
+ create mode 100644 components/localcdn/DEPS
+ create mode 100644 components/localcdn/localcdn_integrity.cc
+ create mode 100644 components/localcdn/localcdn_integrity.h
+ create mode 100644 components/localcdn/localcdn_manifest.cc
+ create mode 100644 components/localcdn/localcdn_manifest.h
+ create mode 100644 components/localcdn/localcdn_partition_memory.cc
+ create mode 100644 components/localcdn/localcdn_partition_memory.h
+ create mode 100644 components/localcdn/localcdn_policy.cc
+ create mode 100644 components/localcdn/localcdn_policy.h
+ create mode 100644 components/localcdn/localcdn_unittest.cc
+ create mode 100644 components/localcdn/localcdn_url_fuzzer.cc
+ create mode 100644 components/localcdn/localcdn_url_loader_factory.cc
+ create mode 100644 components/localcdn/localcdn_url_loader_factory.h
+ create mode 100644 cromite_flags/chrome/browser/about_flags_cc/Kromite-LocalCDN.inc
+ create mode 100644 cromite_flags/chrome/browser/browser_features_cc/Kromite-LocalCDN.inc
+ create mode 100644 cromite_flags/chrome/browser/browser_features_h/Kromite-LocalCDN.inc
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1021,6 +1021,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/policy/PolicyAuditor.java",
+   "java/src/org/chromium/chrome/browser/policy/PolicyAuditorBridge.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java",
++  "java/src/org/chromium/chrome/browser/privacy/settings/LocalCdnSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/GpcSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/PrivacyControlSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/DoNotTrackSettings.java",
+diff --git a/chrome/android/java/res/xml/privacy_preferences_cromite.xml b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+--- a/chrome/android/java/res/xml/privacy_preferences_cromite.xml
++++ b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+@@ -51,6 +51,11 @@ found in the LICENSE file.
+         android:title="@string/privacy_control_title"
+         android:summary="@string/privacy_control_summary"
+         android:fragment="org.chromium.chrome.browser.privacy.settings.PrivacyControlSettings" />
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="local_cdn"
++        android:title="@string/local_cdn_title"
++        android:summary="@string/local_cdn_summary"
++        android:persistent="false" />
+     <Preference
+         android:key="referers_policy"
+         android:title="@string/referers_policy_title"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/LocalCdnSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/LocalCdnSettings.java
+new file mode 100644
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/LocalCdnSettings.java
+@@ -0,0 +1,45 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++package org.chromium.chrome.browser.privacy.settings;
++
++import static org.chromium.build.NullUtil.assumeNonNull;
++
++import androidx.preference.PreferenceFragmentCompat;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.preferences.Pref;
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
++import org.chromium.components.prefs.PrefService;
++import org.chromium.components.user_prefs.UserPrefs;
++
++/**
++ * Kromite-LocalCDN: the switch that serves common web libraries requested from public CDNs from
++ * the copies built into Kromite (on by default). The localcdn flag in chrome://flags overrides it.
++ */
++@NullMarked
++public final class LocalCdnSettings {
++    /** Key of the switch in privacy_preferences_cromite.xml. */
++    private static final String PREF_LOCAL_CDN = "local_cdn";
++
++    private LocalCdnSettings() {}
++
++    /**
++     * Sets up the switch of a settings page.
++     *
++     * @param fragment The settings page that has the switch.
++     * @param profile The profile whose setting the switch shows.
++     */
++    public static void setUp(PreferenceFragmentCompat fragment, Profile profile) {
++        ChromeSwitchPreference localCdnSwitch =
++                assumeNonNull(fragment.findPreference(PREF_LOCAL_CDN));
++        PrefService prefService = UserPrefs.get(profile);
++        localCdnSwitch.setChecked(prefService.getBoolean(Pref.KROMITE_LOCAL_CDN_ENABLED));
++        localCdnSwitch.setOnPreferenceChangeListener(
++                (preference, newValue) -> {
++                    prefService.setBoolean(Pref.KROMITE_LOCAL_CDN_ENABLED, (boolean) newValue);
++                    return true;
++                });
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -333,6 +333,9 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+             httpsFirstModeLegacySwitchPref.setSummary(getContext().getString(summaryId));
+         }
+ 
++        // Kromite-LocalCDN: switch that serves common web libraries locally.
++        LocalCdnSettings.setUp(this, getProfile());
++
+         // Kromite: switch that allows unencrypted HTTP connections again.
+         CleartextHttpSettings.setUp(
+                 this,
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -327,6 +327,7 @@ are declared in tools/grit/grit_args.gni.
+       <part file="kromite_cleartext_strings.grdp" />
+       <part file="kromite_adblock_rust_strings.grdp" />
+       <part file="kromite_clearurls_strings.grdp" />
++      <part file="kromite_localcdn_strings.grdp" />
+       <if expr="not is_android">
+         <part file="shared_settings_strings.grdp"/>
+         <part file="settings_search_tag_strings.grdp" />
+diff --git a/chrome/app/generated_resources.grd.gritdeps b/chrome/app/generated_resources.grd.gritdeps
+--- a/chrome/app/generated_resources.grd.gritdeps
++++ b/chrome/app/generated_resources.grd.gritdeps
+@@ -14,6 +14,7 @@ chrome/app/gmc_strings.grdp
+ chrome/app/kromite_adblock_rust_strings.grdp
+ chrome/app/kromite_cleartext_strings.grdp
+ chrome/app/kromite_clearurls_strings.grdp
++chrome/app/kromite_localcdn_strings.grdp
+ chrome/app/kromite_settings_strings.grdp
+ chrome/app/media_live_preview_strings.grdp
+ chrome/app/media_router_strings.grdp
+diff --git a/chrome/app/kromite_localcdn_strings.grdp b/chrome/app/kromite_localcdn_strings.grdp
+new file mode 100644
+--- /dev/null
++++ b/chrome/app/kromite_localcdn_strings.grdp
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Kromite-LocalCDN: strings of the privacy settings (included from
++     generated_resources.grd). -->
++<grit-part>
++  <message name="IDS_SETTINGS_KROMITE_LOCAL_CDN_LABEL" desc="Label of a toggle in the privacy settings. When on, the browser serves common web libraries (jQuery, Bootstrap, fonts...) from copies built into the browser instead of downloading them from public content delivery networks (CDNs).">
++    Serve common web libraries locally
++  </message>
++  <message name="IDS_SETTINGS_KROMITE_LOCAL_CDN_SUB_LABEL" desc="Sub-label of the toggle that serves common web libraries locally, in the privacy settings. CDN means content delivery network. localcdn is the name of a flag in chrome://flags and must not be translated.">
++    Popular libraries that websites load from public CDNs (cdnjs, jsDelivr, unpkg, Google Hosted Libraries...) come from identical copies built into Kromite, so these CDNs do not see the pages you visit. A request goes to the CDN when the copy does not match the integrity that the page asks for. The localcdn flag in chrome://flags overrides this setting.
++  </message>
++</grit-part>
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1001,6 +1001,8 @@ source_set("core") {
+     "about_flags.cc",
+     "adblock/adblock_chrome_content_browser_client.cc",
+     "adblock/adblock_chrome_content_browser_client.h",
++    "localcdn/localcdn_util.cc",
++    "localcdn/localcdn_util.h",
+     "after_startup_task_utils.cc",
+     "browser_about_handler.cc",
+     "browser_process_impl.cc",
+@@ -1368,6 +1370,7 @@ source_set("core") {
+     "//components/lens:buildflags",
+     "//components/live_caption:constants",
+     "//components/live_caption:utils",
++    "//components/localcdn",
+     "//components/manta",
+     "//components/media_device_salt",
+     "//components/media_router/browser",
+diff --git a/chrome/browser/adblock/adblock_chrome_content_browser_client.cc b/chrome/browser/adblock/adblock_chrome_content_browser_client.cc
+--- a/chrome/browser/adblock/adblock_chrome_content_browser_client.cc
++++ b/chrome/browser/adblock/adblock_chrome_content_browser_client.cc
+@@ -17,6 +17,7 @@
+ 
+ #include "chrome/browser/adblock/adblock_chrome_content_browser_client.h"
+ 
++#include "chrome/browser/localcdn/localcdn_util.h"
+ #include "chrome/browser/profiles/profile.h"
+ 
+ content::BrowserContext*
+@@ -31,3 +32,34 @@ AdblockChromeContentBrowserClient::GetHostContentSettingsMap(
+     content::BrowserContext* current_browser_context) {
+   return HostContentSettingsMapFactory::GetForProfile(current_browser_context);
+ }
++
++void AdblockChromeContentBrowserClient::WillCreateURLLoaderFactory(
++    content::BrowserContext* browser_context,
++    content::RenderFrameHost* frame,
++    int render_process_id,
++    URLLoaderFactoryType type,
++    const url::Origin& request_initiator,
++    const net::IsolationInfo& isolation_info,
++    std::optional<int64_t> navigation_id,
++    ukm::SourceIdObj ukm_source_id,
++    network::URLLoaderFactoryBuilder& factory_builder,
++    mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
++        header_client,
++    bool* bypass_redirect_checks,
++    bool* disable_secure_dns,
++    network::mojom::URLLoaderFactoryOverridePtr* factory_override,
++    scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
++    bool is_for_network_service) {
++  adblock::AdblockContentBrowserClient<ChromeContentBrowserClient>::
++      WillCreateURLLoaderFactory(
++          browser_context, frame, render_process_id, type, request_initiator,
++          isolation_info, navigation_id, ukm_source_id, factory_builder,
++          header_client, bypass_redirect_checks, disable_secure_dns,
++          factory_override, navigation_response_task_runner,
++          is_for_network_service);
++  // Last, so that extensions and the ad blocker see the CDN requests first
++  // and can block them.
++  localcdn::MaybeProxyURLLoaderFactory(browser_context, type,
++                                       request_initiator, isolation_info,
++                                       is_for_network_service, factory_builder);
++}
+diff --git a/chrome/browser/adblock/adblock_chrome_content_browser_client.h b/chrome/browser/adblock/adblock_chrome_content_browser_client.h
+--- a/chrome/browser/adblock/adblock_chrome_content_browser_client.h
++++ b/chrome/browser/adblock/adblock_chrome_content_browser_client.h
+@@ -25,6 +25,27 @@
+ 
+ class AdblockChromeContentBrowserClient
+     : public adblock::AdblockContentBrowserClient<ChromeContentBrowserClient> {
++ public:
++  // Kromite-LocalCDN: appends the LocalCDN proxy after the proxies of
++  // Chromium (extensions) and of the ad blocker.
++  void WillCreateURLLoaderFactory(
++      content::BrowserContext* browser_context,
++      content::RenderFrameHost* frame,
++      int render_process_id,
++      URLLoaderFactoryType type,
++      const url::Origin& request_initiator,
++      const net::IsolationInfo& isolation_info,
++      std::optional<int64_t> navigation_id,
++      ukm::SourceIdObj ukm_source_id,
++      network::URLLoaderFactoryBuilder& factory_builder,
++      mojo::PendingRemote<network::mojom::TrustedURLLoaderHeaderClient>*
++          header_client,
++      bool* bypass_redirect_checks,
++      bool* disable_secure_dns,
++      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
++      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
++      bool is_for_network_service) override;
++
+  private:
+   content::BrowserContext* GetBrowserContextForEyeoFactories(
+       content::BrowserContext* current_browser_context) override;
+diff --git a/chrome/browser/browsing_data/BUILD.gn b/chrome/browser/browsing_data/BUILD.gn
+--- a/chrome/browser/browsing_data/BUILD.gn
++++ b/chrome/browser/browsing_data/BUILD.gn
+@@ -158,6 +158,7 @@ source_set("impl") {
+     "//components/feed:feature_list",
+     "//components/heavy_ad_intervention",
+     "//components/history/core/common",
++    "//components/localcdn",
+     "//components/media_device_salt",
+     "//components/open_from_clipboard",
+     "//components/password_manager/core/browser:metrics_util",
+diff --git a/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc b/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
+--- a/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
++++ b/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
+@@ -120,6 +120,7 @@
+ #include "components/keyed_service/core/service_access_type.h"
+ #include "components/language/core/browser/url_language_histogram.h"
+ #include "components/lens/lens_features.h"
++#include "components/localcdn/localcdn_partition_memory.h"
+ #include "components/media_device_salt/media_device_salt_service.h"
+ #include "components/no_state_prefetch/browser/no_state_prefetch_manager.h"
+ #include "components/omnibox/browser/omnibox_prefs.h"
+@@ -1157,6 +1158,16 @@ void ChromeBrowsingDataRemoverDelegate::RemoveEmbedderData(
+   //////////////////////////////////////////////////////////////////////////////
+   // DATA_TYPE_CACHE
+   if (remove_mask & content::BrowsingDataRemover::DATA_TYPE_CACHE) {
++    // Kromite-LocalCDN: the local copies that the HTTP cache would hold. With
++    // a filter of origins, everything: the copies are then answered again as
++    // network responses, as after a full deletion.
++    if (localcdn::LocalCdnPartitionMemory* memory =
++            localcdn::LocalCdnPartitionMemory::FromContext(profile_,
++                                                           /*create=*/false)) {
++      const bool all_origins = filter_builder->MatchesAllOriginsAndDomains();
++      memory->ClearBetween(all_origins ? delete_begin_ : base::Time(),
++                           all_origins ? delete_end_ : base::Time::Max());
++    }
+     // Tell the renderers associated with |profile_| to clear their cache.
+     // TODO(crbug.com/40495069): Renderer cache is a platform concept, and
+     // should live in BrowsingDataRemoverImpl. However, WebCacheManager itself
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -519,6 +519,9 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+   // Kromite: Local State pref, read when Kromite starts.
+   (*s_allowlist)[::prefs::kKromiteAllowCleartextHttp] =
+       settings_api::PrefType::kBoolean;
++  // Kromite-LocalCDN, in the privacy settings.
++  (*s_allowlist)[::prefs::kKromiteLocalCdnEnabled] =
++      settings_api::PrefType::kBoolean;
+ 
+   // Third-party cookie settings page
+   (*s_allowlist)[::prefs::kCookieControlsMode] =
+diff --git a/chrome/browser/localcdn/localcdn_util.cc b/chrome/browser/localcdn/localcdn_util.cc
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/localcdn/localcdn_util.cc
+@@ -0,0 +1,228 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "chrome/browser/localcdn/localcdn_util.h"
++
++#include <algorithm>
++#include <optional>
++#include <string>
++#include <utility>
++
++#include "base/command_line.h"
++#include "base/feature_list.h"
++#include "base/functional/bind.h"
++#include "base/memory/ref_counted.h"
++#include "base/memory/weak_ptr.h"
++#include "base/supports_user_data.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "chrome/browser/browser_features.h"
++#include "chrome/browser/net/secure_dns_config.h"
++#include "chrome/browser/net/stub_resolver_config_reader.h"
++#include "chrome/browser/net/system_network_context_manager.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/common/pref_names.h"
++#include "components/localcdn/localcdn_partition_memory.h"
++#include "components/localcdn/localcdn_policy.h"
++#include "components/localcdn/localcdn_url_loader_factory.h"
++#include "components/pref_registry/pref_registry_syncable.h"
++#include "components/network_session_configurator/common/network_switches.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/storage_partition.h"
++#include "net/base/address_list.h"
++#include "net/base/isolation_info.h"
++#include "net/base/net_errors.h"
++#include "net/base/network_anonymization_key.h"
++#include "net/dns/public/host_resolver_results.h"
++#include "net/dns/public/host_resolver_source.h"
++#include "net/dns/public/resolve_error_info.h"
++#include "net/dns/public/secure_dns_mode.h"
++#include "services/network/public/cpp/simple_host_resolver.h"
++#include "services/network/public/mojom/host_resolver.mojom.h"
++#include "services/network/public/mojom/network_context.mojom.h"
++#include "services/network/public/cpp/url_loader_factory_builder.h"
++#include "url/origin.h"
++#include "url/url_constants.h"
++
++namespace localcdn {
++
++namespace {
++
++bool IsEnabledForProfile(base::WeakPtr<Profile> profile) {
++  return profile && IsLocalCdnEnabled(profile->GetPrefs());
++}
++
++// The host resolver of a profile, to read its host cache.
++const char kHostResolverKey[] = "kromite_localcdn_host_resolver";
++
++struct HostResolverHolder : public base::SupportsUserData::Data {
++  std::unique_ptr<network::SimpleHostResolver> resolver;
++};
++
++network::SimpleHostResolver* GetHostResolver(Profile* profile) {
++  auto* holder =
++      static_cast<HostResolverHolder*>(profile->GetUserData(kHostResolverKey));
++  if (!holder) {
++    auto new_holder = std::make_unique<HostResolverHolder>();
++    // The profile owns the resolver: it outlives it.
++    new_holder->resolver =
++        network::SimpleHostResolver::Create(base::BindRepeating(
++            [](Profile* profile) {
++              return profile->GetDefaultStoragePartition()->GetNetworkContext();
++            },
++            base::Unretained(profile)));
++    holder = new_holder.get();
++    profile->SetUserData(kHostResolverKey, std::move(new_holder));
++  }
++  return holder->resolver.get();
++}
++
++// A protocol hint being built: answered by the host cache, or without it
++// after a short time, whichever comes first.
++class ProtocolHintRequest : public base::RefCounted<ProtocolHintRequest> {
++ public:
++  ProtocolHintRequest(const ProtocolHint& hint,
++                      base::OnceCallback<void(const ProtocolHint&)> callback)
++      : hint_(hint), callback_(std::move(callback)) {}
++
++  void OnHostCache(int result,
++                   const net::ResolveErrorInfo& resolve_error_info,
++                   const net::AddressList& resolved_addresses,
++                   const net::HostResolverEndpointResults& endpoints) {
++    // The ALPNs of the HTTPS record, if the cached resolution had one.
++    bool has_record = false;
++    bool advertises_h3 = false;
++    for (const net::HostResolverEndpointResult& endpoint : endpoints) {
++      const auto& alpns = endpoint.metadata.supported_protocol_alpns;
++      if (!alpns.empty()) {
++        has_record = true;
++        advertises_h3 = advertises_h3 || std::ranges::contains(alpns, "h3");
++      }
++    }
++    std::optional<bool> dns_advertises_h3;
++    if (has_record) {
++      dns_advertises_h3 = advertises_h3;
++    } else if (result == net::OK && hint_.resolver_queries_https) {
++      // Resolved by a resolver that queries HTTPS records, without one.
++      dns_advertises_h3 = false;
++    }
++    Finish(dns_advertises_h3);
++  }
++
++  void Finish(std::optional<bool> dns_advertises_h3) {
++    if (!callback_) {
++      return;
++    }
++    hint_.dns_advertises_h3 = dns_advertises_h3;
++    std::move(callback_).Run(hint_);
++  }
++
++ private:
++  friend class base::RefCounted<ProtocolHintRequest>;
++  ~ProtocolHintRequest() = default;
++
++  ProtocolHint hint_;
++  base::OnceCallback<void(const ProtocolHint&)> callback_;
++};
++
++// What Chrome knows of the protocol of `origin` for `anonymization_key`,
++// without a network request: see ProtocolHint and ChooseProtocol().
++void GetProtocolHint(base::WeakPtr<Profile> profile,
++                     const url::SchemeHostPort& origin,
++                     const net::NetworkAnonymizationKey& anonymization_key,
++                     base::OnceCallback<void(const ProtocolHint&)> callback) {
++  ProtocolHint hint;
++  if (!profile) {
++    std::move(callback).Run(hint);
++    return;
++  }
++  // QUIC is disabled globally by the QuicAllowed setting or policy
++  // (ProfileNetworkContextService) and by --disable-quic
++  // (network_session_configurator).
++  hint.quic_enabled = !base::CommandLine::ForCurrentProcess()->HasSwitch(
++                          switches::kDisableQuic) &&
++                      profile->GetPrefs()->GetBoolean(prefs::kQuicAllowed);
++  // HTTPS records are queried only by the built-in resolver.
++  StubResolverConfigReader* reader =
++      SystemNetworkContextManager::GetStubResolverConfigReader();
++  hint.resolver_queries_https =
++      reader &&
++      (reader->GetSecureDnsConfiguration(
++                  /*force_check_parental_controls_for_automatic_mode=*/false)
++                   .mode() != net::SecureDnsMode::kOff ||
++       reader->GetInsecureStubResolverEnabled());
++  if (!hint.quic_enabled) {
++    std::move(callback).Run(hint);
++    return;
++  }
++  auto request = base::MakeRefCounted<ProtocolHintRequest>(
++      hint, std::move(callback));
++  // The host cache only (LOCAL_ONLY): no DNS request.
++  network::mojom::ResolveHostParametersPtr parameters =
++      network::mojom::ResolveHostParameters::New();
++  parameters->source = net::HostResolverSource::LOCAL_ONLY;
++  GetHostResolver(profile.get())
++      ->ResolveHost(network::mojom::HostResolverHost::NewSchemeHostPort(origin),
++                    anonymization_key, std::move(parameters),
++                    base::BindOnce(&ProtocolHintRequest::OnHostCache, request));
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++      FROM_HERE,
++      base::BindOnce(&ProtocolHintRequest::Finish, request,
++                     std::optional<bool>()),
++      base::Milliseconds(300));
++}
++
++}  // namespace
++
++bool IsLocalCdnEnabled(const PrefService* prefs) {
++  base::FeatureList* feature_list = base::FeatureList::GetInstance();
++  if (feature_list &&
++      feature_list->IsFeatureOverridden(features::kKromiteLocalCdn.name)) {
++    return base::FeatureList::IsEnabled(features::kKromiteLocalCdn);
++  }
++  return prefs && prefs->GetBoolean(prefs::kKromiteLocalCdnEnabled);
++}
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
++  registry->RegisterBooleanPref(prefs::kKromiteLocalCdnEnabled, true);
++}
++
++void MaybeProxyURLLoaderFactory(
++    content::BrowserContext* browser_context,
++    content::ContentBrowserClient::URLLoaderFactoryType type,
++    const url::Origin& request_initiator,
++    const net::IsolationInfo& isolation_info,
++    bool is_for_network_service,
++    network::URLLoaderFactoryBuilder& factory_builder) {
++  using Type = content::ContentBrowserClient::URLLoaderFactoryType;
++  if (!browser_context || !is_for_network_service ||
++      (type != Type::kDocumentSubResource && type != Type::kWorkerSubResource &&
++       type != Type::kServiceWorkerSubResource)) {
++    return;
++  }
++  // Web pages only: not extensions, WebUI or files.
++  const std::string& scheme =
++      request_initiator.GetTupleOrPrecursorTupleIfOpaque().scheme();
++  if (scheme != url::kHttpsScheme && scheme != url::kHttpScheme) {
++    return;
++  }
++  Profile* profile = Profile::FromBrowserContext(browser_context);
++  // Turning the setting on applies to the pages loaded afterwards; turning it
++  // off applies at once, since the proxy checks it for each request.
++  if (!IsLocalCdnEnabled(profile->GetPrefs())) {
++    return;
++  }
++  auto [receiver, target] = factory_builder.Append();
++  LocalCdnURLLoaderFactory::Create(
++      std::move(receiver), std::move(target),
++      base::BindRepeating(&IsEnabledForProfile, profile->GetWeakPtr()),
++      base::BindRepeating(&LocalCdnURLLoaderFactory::GetResourceFromBundle),
++      isolation_info.network_isolation_key(),
++      // One per profile: an off-the-record profile is a distinct
++      // BrowserContext, so it has its own, gone with it.
++      LocalCdnPartitionMemory::FromContext(browser_context, /*create=*/true)
++          ->GetWeakPtr(),
++      base::BindRepeating(&GetProtocolHint, profile->GetWeakPtr()));
++}
++
++}  // namespace localcdn
+diff --git a/chrome/browser/localcdn/localcdn_util.h b/chrome/browser/localcdn/localcdn_util.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/localcdn/localcdn_util.h
+@@ -0,0 +1,55 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef CHROME_BROWSER_LOCALCDN_LOCALCDN_UTIL_H_
++#define CHROME_BROWSER_LOCALCDN_LOCALCDN_UTIL_H_
++
++#include "content/public/browser/content_browser_client.h"
++
++class PrefService;
++
++namespace content {
++class BrowserContext;
++}
++
++namespace net {
++class IsolationInfo;
++}
++
++namespace network {
++class URLLoaderFactoryBuilder;
++}
++
++namespace url {
++class Origin;
++}
++
++namespace user_prefs {
++class PrefRegistrySyncable;
++}
++
++namespace localcdn {
++
++// Kromite-LocalCDN: whether common web libraries requested from public CDNs
++// are served from the copies built into Kromite. The localcdn flag in
++// chrome://flags decides when it is set, the setting of `prefs` otherwise.
++bool IsLocalCdnEnabled(const PrefService* prefs);
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
++
++// Appends the LocalCDN proxy to `factory_builder` for the subresource
++// requests of web pages and workers, if the feature is enabled for
++// `browser_context`. It must be called after the other proxies (extensions,
++// ad blocker), so that they see and can block the CDN requests first.
++// `isolation_info` is the partition of the HTTP cache of the requests.
++void MaybeProxyURLLoaderFactory(
++    content::BrowserContext* browser_context,
++    content::ContentBrowserClient::URLLoaderFactoryType type,
++    const url::Origin& request_initiator,
++    const net::IsolationInfo& isolation_info,
++    bool is_for_network_service,
++    network::URLLoaderFactoryBuilder& factory_builder);
++
++}  // namespace localcdn
++
++#endif  // CHROME_BROWSER_LOCALCDN_LOCALCDN_UTIL_H_
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/browser/hid/hid_policy_allowed_devices.h"
+ #include "chrome/browser/intranet_redirect_detector.h"
+ #include "chrome/browser/lifetime/browser_shutdown.h"
++#include "chrome/browser/localcdn/localcdn_util.h"
+ #include "chrome/browser/login_detection/login_detection_prefs.h"
+ #include "chrome/browser/media/media_engagement_service.h"
+ #include "chrome/browser/media/media_storage_id_salt.h"
+@@ -2133,6 +2134,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+   ChromeContentBrowserClient::RegisterProfilePrefs(registry);
+   chrome_labs_prefs::RegisterProfilePrefs(registry);
+   ChromeLocationBarModelDelegate::RegisterProfilePrefs(registry);
++  localcdn::RegisterProfilePrefs(registry);
+   content_settings::CookieSettings::RegisterProfilePrefs(registry);
+   ChromeVersionService::RegisterProfilePrefs(registry);
+   chrome_browser_net::NetErrorTabHelper::RegisterProfilePrefs(registry);
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -69,6 +69,11 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+       @click="${this.onPrivacyControlClick_}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
++  <settings-toggle-button id="localCdnToggle" class="hr"
++      pref-key="kromite.localcdn.enabled"
++      label="$i18n{kromiteLocalCdnLabel}"
++      sub-label="$i18n{kromiteLocalCdnSubLabel}">
++  </settings-toggle-button>
+     <div class="cr-row">
+       <div class="flex cr-padded-text" aria-hidden="true">
+         $i18n{expireHistory}
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
+@@ -8,6 +8,7 @@
+  * security settings.
+  */
+ import '../controls/settings_dropdown_menu.js';
++import '../controls/settings_toggle_button.js';
+ import 'chrome://resources/cr_elements/icons.html.js';
+ import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
+ import 'chrome://resources/cr_elements/cr_toast/cr_toast.js';
+diff --git a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-LocalCDN.grdp b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-LocalCDN.grdp
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-LocalCDN.grdp
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<grit-part>
++      <message name="IDS_LOCAL_CDN_TITLE" desc="Title of a switch in the privacy settings. When on, the browser serves common web libraries (jQuery, Bootstrap, fonts...) from copies built into the browser instead of downloading them from public content delivery networks (CDNs).">
++        Serve common web libraries locally
++      </message>
++      <message name="IDS_LOCAL_CDN_SUMMARY" desc="Summary of the switch that serves common web libraries locally. CDN means content delivery network. localcdn is the name of a flag and must not be translated.">
++        Popular libraries that websites load from public CDNs come from identical copies built into Kromite, so these CDNs do not see the pages you visit. The localcdn flag overrides this setting.
++      </message>
++</grit-part>
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -2767,6 +2767,8 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,
+        IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_BODY},
+       {"kromiteAllowCleartextHttpDialogConfirm",
+        IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_CONFIRM},
++      {"kromiteLocalCdnLabel", IDS_SETTINGS_KROMITE_LOCAL_CDN_LABEL},
++      {"kromiteLocalCdnSubLabel", IDS_SETTINGS_KROMITE_LOCAL_CDN_SUB_LABEL},
+       {"contentSettings", IDS_SETTINGS_CONTENT_SETTINGS},
+       {"siteSettings", IDS_SETTINGS_SITE_SETTINGS},
+       {"siteSettingsDescription", IDS_SETTINGS_SITE_SETTINGS_DESCRIPTION},
+diff --git a/chrome/chrome_paks.gni b/chrome/chrome_paks.gni
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -169,6 +169,7 @@ template("chrome_extra_paks") {
+       "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
+       "$root_gen_dir/third_party/blink/public/resources/inspector_overlay_resources.pak",
+       "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
++      "$root_gen_dir/third_party/localcdn/localcdn_resources.pak",
+       "$root_gen_dir/ui/resources/ui_lottie_resources.pak",
+       "$root_gen_dir/chrome/userscripts_browser_resources.pak",
+       "$root_gen_dir/ui/webui/resources/webui_resources.pak",
+@@ -207,6 +208,7 @@ template("chrome_extra_paks") {
+       "//third_party/blink/public:devtools_inspector_resources",
+       "//third_party/blink/public:resources",
+       "//third_party/blink/public/strings:permission_element_generated_strings",
++      "//third_party/localcdn:resources",
+       "//ui/resources:ui_lottie_resources_grd",
+       "//ui/webui/resources",
+       "//components/user_scripts/browser:userscripts_browser_resources_grit",
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -2338,6 +2338,11 @@ inline constexpr char kHardwareAccelerationModeEnabled[] =
+ inline constexpr char kKromiteAllowCleartextHttp[] =
+     "kromite.allow_cleartext_http";
+ 
++// Kromite-LocalCDN: profile boolean, true (the default) when common web
++// libraries requested from public CDNs are served from the copies built into
++// Kromite. The localcdn flag in chrome://flags overrides it when it is set.
++inline constexpr char kKromiteLocalCdnEnabled[] = "kromite.localcdn.enabled";
++
+ #if BUILDFLAG(IS_WIN)
+ // Set to true if process isolation mode is enabled.
+ inline constexpr char kProcessIsolationEnabled[] = "isolation_state.enabled";
+diff --git a/components/localcdn/BUILD.gn b/components/localcdn/BUILD.gn
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/BUILD.gn
+@@ -0,0 +1,94 @@
++# Copyright 2026 The Kromite Authors
++# Use of this source code is governed by a GPL-2.0-or-later license.
++
++import("//testing/libfuzzer/fuzzer_test.gni")
++import("//testing/test.gni")
++
++# Matching of CDN requests, integrity checks and local responses. No
++# dependency on content/.
++static_library("core") {
++  sources = [
++    "localcdn_integrity.cc",
++    "localcdn_integrity.h",
++    "localcdn_manifest.cc",
++    "localcdn_manifest.h",
++    "localcdn_policy.cc",
++    "localcdn_policy.h",
++  ]
++  public_deps = [
++    "//base",
++    "//services/network/public/mojom:url_loader_base",
++  ]
++  deps = [
++    "//crypto",
++    "//net",
++    "//services/network/public/cpp",
++    "//third_party/brotli:dec",
++    "//third_party/localcdn:resources",
++    "//url",
++  ]
++}
++
++static_library("localcdn") {
++  sources = [
++    "localcdn_partition_memory.cc",
++    "localcdn_partition_memory.h",
++    "localcdn_url_loader_factory.cc",
++    "localcdn_url_loader_factory.h",
++  ]
++  public_deps = [
++    ":core",
++    "//mojo/public/cpp/bindings",
++    "//services/network/public/mojom",
++  ]
++  deps = [
++    "//base",
++    "//mojo/public/cpp/system",
++    "//net",
++    "//services/network/public/cpp",
++    "//ui/base",
++    "//url",
++  ]
++}
++
++if (!is_android && !is_ios) {
++  test("localcdn_unittests") {
++    sources = [ "localcdn_unittest.cc" ]
++    fuzztests = [
++      "LocalCdnPropertyTest.UnknownUrlIsNeverServed",
++      "LocalCdnPropertyTest.MutatedManifestUrlMatchesOnlyItsCanonicalForm",
++      "LocalCdnPropertyTest.ServedResourceHasTheManifestSha256",
++      "LocalCdnPropertyTest.PrepareBodyNeverServesOtherBytes",
++      "LocalCdnPropertyTest.OwnDigestAlwaysMatches",
++    ]
++    data = [ "$root_gen_dir/third_party/localcdn/localcdn_resources.pak" ]
++    deps = [
++      ":core",
++      ":localcdn",
++      "//base",
++      "//base/test:test_support",
++      "//crypto",
++      "//mojo/core/test:run_all_unittests",
++      "//mojo/public/cpp/system",
++      "//net",
++      "//services/network/public/cpp",
++      "//testing/gtest",
++      "//third_party/fuzztest",
++      "//third_party/localcdn:resources",
++      "//ui/base",
++      "//url",
++    ]
++  }
++}
++
++fuzzer_test("localcdn_url_fuzzer") {
++  sources = [ "localcdn_url_fuzzer.cc" ]
++  deps = [
++    ":core",
++    "//base",
++    "//net",
++    "//services/network/public/cpp",
++    "//url",
++  ]
++}
++
+diff --git a/components/localcdn/DEPS b/components/localcdn/DEPS
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/DEPS
+@@ -0,0 +1,17 @@
++include_rules = [
++  "+crypto",
++  "+mojo/public",
++  "+net",
++  "+services/network/public",
++  "+third_party/brotli/include",
++  "+third_party/localcdn",
++  "+ui/base/resource",
++]
++
++specific_include_rules = {
++  "localcdn_unittest\.cc": [
++    "+mojo/core/embedder",
++    "+services/network/test",
++    "+third_party/fuzztest",
++  ],
++}
+diff --git a/components/localcdn/localcdn_integrity.cc b/components/localcdn/localcdn_integrity.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_integrity.cc
+@@ -0,0 +1,121 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "components/localcdn/localcdn_integrity.h"
++
++#include <algorithm>
++#include <array>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/base64.h"
++#include "base/containers/span.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "crypto/hash.h"
++
++namespace localcdn {
++
++namespace {
++
++// In the order of strength, like Blink's FindBestAlgorithm().
++enum class Algorithm { kSha256 = 0, kSha384 = 1, kSha512 = 2 };
++
++struct Prefix {
++  std::string_view name;
++  std::optional<Algorithm> algorithm;  // nullopt: a signature (ed25519).
++};
++
++constexpr Prefix kPrefixes[] = {
++    {"sha256", Algorithm::kSha256}, {"sha-256", Algorithm::kSha256},
++    {"sha384", Algorithm::kSha384}, {"sha-384", Algorithm::kSha384},
++    {"sha512", Algorithm::kSha512}, {"sha-512", Algorithm::kSha512},
++    {"ed25519", std::nullopt},
++};
++
++bool IsIntegrityCharacter(char c) {
++  return base::IsAsciiAlphaNumeric(c) || c == '_' || c == '-' || c == '+' ||
++         c == '/' || c == '=';
++}
++
++crypto::hash::HashKind ToHashKind(Algorithm algorithm) {
++  switch (algorithm) {
++    case Algorithm::kSha256:
++      return crypto::hash::HashKind::kSha256;
++    case Algorithm::kSha384:
++      return crypto::hash::HashKind::kSha384;
++    case Algorithm::kSha512:
++      return crypto::hash::HashKind::kSha512;
++  }
++}
++
++struct Hash {
++  Algorithm algorithm;
++  std::string digest;
++};
++
++}  // namespace
++
++IntegrityResult CheckIntegrity(std::string_view integrity,
++                               std::string_view body) {
++  std::vector<Hash> hashes;
++  for (std::string_view token : base::SplitStringPiece(
++           integrity, base::kWhitespaceASCII, base::KEEP_WHITESPACE,
++           base::SPLIT_WANT_NONEMPTY)) {
++    const Prefix* prefix = nullptr;
++    for (const Prefix& candidate : kPrefixes) {
++      if (token.size() > candidate.name.size() + 1 &&
++          token.starts_with(candidate.name) &&
++          token[candidate.name.size()] == '-') {
++        prefix = &candidate;
++        break;
++      }
++    }
++    if (!prefix) {
++      // Blink ignores the tokens of unknown algorithms.
++      continue;
++    }
++    if (!prefix->algorithm) {
++      // Signature-based integrity: not handled here, use the network.
++      return IntegrityResult::kUnsupported;
++    }
++    std::string_view rest = token.substr(prefix->name.size() + 1);
++    std::string_view digest = rest.substr(0, rest.find('?'));
++    if (digest.empty() || !std::ranges::all_of(digest, IsIntegrityCharacter)) {
++      // Blink ignores this token too.
++      continue;
++    }
++    std::string normalized(digest);
++    std::ranges::replace(normalized, '-', '+');
++    std::ranges::replace(normalized, '_', '/');
++    std::string decoded;
++    if (!base::Base64Decode(normalized, &decoded,
++                            base::Base64DecodePolicy::kForgiving) ||
++        decoded.empty()) {
++      // Blink may decode it differently: do not guess.
++      return IntegrityResult::kUnsupported;
++    }
++    hashes.push_back({*prefix->algorithm, std::move(decoded)});
++  }
++  if (hashes.empty()) {
++    return IntegrityResult::kNoIntegrity;
++  }
++
++  const Algorithm strongest =
++      std::ranges::max(hashes, {}, &Hash::algorithm).algorithm;
++  const crypto::hash::HashKind kind = ToHashKind(strongest);
++  std::array<uint8_t, crypto::hash::kSha512Size> buffer;
++  base::span<uint8_t> actual =
++      base::span(buffer).first(crypto::hash::DigestSizeForHashKind(kind));
++  crypto::hash::Hash(kind, body, actual);
++  for (const Hash& hash : hashes) {
++    if (hash.algorithm == strongest &&
++        base::as_byte_span(hash.digest) == base::span<const uint8_t>(actual)) {
++      return IntegrityResult::kMatch;
++    }
++  }
++  return IntegrityResult::kMismatch;
++}
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_integrity.h b/components/localcdn/localcdn_integrity.h
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_integrity.h
+@@ -0,0 +1,36 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef COMPONENTS_LOCALCDN_LOCALCDN_INTEGRITY_H_
++#define COMPONENTS_LOCALCDN_LOCALCDN_INTEGRITY_H_
++
++#include <string_view>
++
++namespace localcdn {
++
++enum class IntegrityResult {
++  // No usable hash in the metadata: the renderer does not check the body.
++  kNoIntegrity,
++  // The body matches the strongest hash algorithm of the metadata.
++  kMatch,
++  // The body does not match: the renderer would block it.
++  kMismatch,
++  // Metadata that this check does not handle (signatures, a digest that does
++  // not decode): the request must go to the network.
++  kUnsupported,
++};
++
++// Checks `body` against `integrity`, the integrity metadata of the request
++// (the value of the integrity attribute, network::ResourceRequest's
++// fetch_integrity), like Blink's SubresourceIntegrity: tokens separated by
++// ASCII whitespace, "sha256-", "sha-256-", "sha384-", "sha-384-", "sha512-"
++// or "sha-512-" followed by a base64 or base64url digest and optional
++// "?options"; tokens of unknown algorithms are ignored; only the hashes of the
++// strongest algorithm count. A local response is only served for kNoIntegrity
++// and kMatch.
++IntegrityResult CheckIntegrity(std::string_view integrity,
++                               std::string_view body);
++
++}  // namespace localcdn
++
++#endif  // COMPONENTS_LOCALCDN_LOCALCDN_INTEGRITY_H_
+diff --git a/components/localcdn/localcdn_manifest.cc b/components/localcdn/localcdn_manifest.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_manifest.cc
+@@ -0,0 +1,86 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "components/localcdn/localcdn_manifest.h"
++
++#include <algorithm>
++#include <array>
++#include <functional>
++
++#include "base/check_op.h"
++#include "third_party/localcdn/grit/localcdn_resources.h"
++#include "url/gurl.h"
++#include "url/url_constants.h"
++
++namespace localcdn {
++
++namespace {
++
++// Generated by the resource script of Kromite-LocalCDN from its lock file:
++// kHeaderSets and kManifest.
++#include "third_party/localcdn/localcdn_manifest.inc"
++
++constexpr bool IsSortedAndUnique() {
++  // No two neighbours with the first one greater than or equal to the second.
++  return std::ranges::adjacent_find(kManifest, std::ranges::greater_equal(),
++                                    &ManifestEntry::url) ==
++         std::ranges::end(kManifest);
++}
++static_assert(IsSortedAndUnique(),
++              "localcdn_manifest.inc must be sorted by URL, without "
++              "duplicates");
++
++constexpr bool HeaderSetsAreValid() {
++  for (const ManifestEntry& entry : kManifest) {
++    if (entry.header_set >= std::size(kHeaderSets)) {
++      return false;
++    }
++  }
++  return true;
++}
++static_assert(HeaderSetsAreValid(), "header set index out of range");
++
++}  // namespace
++
++base::span<const ManifestEntry> GetManifest() {
++  return kManifest;
++}
++
++base::span<const HeaderSet> GetHeaderSets() {
++  return kHeaderSets;
++}
++
++const HeaderSet& GetHeaderSet(const ManifestEntry& entry) {
++  CHECK_LT(entry.header_set, std::size(kHeaderSets));
++  return base::span(kHeaderSets)[entry.header_set];
++}
++
++std::optional<std::string> GetLookupKey(const GURL& url) {
++  if (!url.is_valid() || !url.SchemeIs(url::kHttpsScheme) ||
++      url.has_username() || url.has_password() || url.has_port() ||
++      url.host().empty()) {
++    return std::nullopt;
++  }
++  return url.GetWithoutRef().spec();
++}
++
++const ManifestEntry* FindManifestEntryIn(
++    base::span<const ManifestEntry> manifest,
++    const GURL& url) {
++  std::optional<std::string> key = GetLookupKey(url);
++  if (!key) {
++    return nullptr;
++  }
++  auto it = std::ranges::lower_bound(manifest, std::string_view(*key), {},
++                                     &ManifestEntry::url);
++  if (it == manifest.end() || it->url != *key) {
++    return nullptr;
++  }
++  return &*it;
++}
++
++const ManifestEntry* FindManifestEntry(const GURL& url) {
++  return FindManifestEntryIn(GetManifest(), url);
++}
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_manifest.h b/components/localcdn/localcdn_manifest.h
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_manifest.h
+@@ -0,0 +1,88 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef COMPONENTS_LOCALCDN_LOCALCDN_MANIFEST_H_
++#define COMPONENTS_LOCALCDN_LOCALCDN_MANIFEST_H_
++
++#include <stdint.h>
++
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/containers/span.h"
++
++class GURL;
++
++namespace localcdn {
++
++// What a resource is. A resource is only served for a request of the
++// matching destination (a script for <script>, a style sheet for <link
++// rel=stylesheet>...).
++enum class ResourceKind : uint8_t {
++  kScript,
++  kStyle,
++  kFont,
++  kImage,
++};
++
++// The response headers that the CDN sent for a URL when the resources were
++// built, and that the local response repeats.
++struct HeaderSet {
++  std::string_view content_type;
++  // Empty when the CDN did not send the header.
++  std::string_view access_control_allow_origin;
++  std::string_view cross_origin_resource_policy;
++  std::string_view timing_allow_origin;
++  bool nosniff;
++  // Content-Encoding of the CDN response whose size is
++  // ManifestEntry::encoded_body_size; empty when the CDN did not compress it.
++  std::string_view content_encoding;
++  // Cache-Control and Vary of the CDN response: with them Blink reuses the
++  // copy from its memory cache as it reuses the CDN copy.
++  std::string_view cache_control;
++  std::string_view vary;
++};
++
++// One URL served locally. Several URLs (the same file on several CDNs) can
++// share a resource.
++struct ManifestEntry {
++  // The exact URL, as GURL canonicalizes it, without fragment.
++  std::string_view url;
++  // Resource of the localcdn_resources.pak data pack.
++  int resource_id;
++  // SHA-256 of the file, lowercase hex: the bytes served by the CDN for `url`
++  // when the resources were built.
++  std::string_view sha256_hex;
++  ResourceKind kind;
++  // Index in GetHeaderSets().
++  uint8_t header_set;
++  // Size of the body as the CDN sent it to Chromium when the resources were
++  // built (compressed with its Content-Encoding, or the file size when it did
++  // not compress it). Reported as the encoded body size of the local
++  // response, see LocalCdnURLLoaderFactory::Respond().
++  uint32_t encoded_body_size;
++  // Validators of the CDN response (empty if it sent none).
++  std::string_view last_modified;
++  std::string_view etag;
++};
++
++// The manifest, sorted by URL, without duplicates.
++base::span<const ManifestEntry> GetManifest();
++base::span<const HeaderSet> GetHeaderSets();
++const HeaderSet& GetHeaderSet(const ManifestEntry& entry);
++
++// The lookup key of `url`: its canonical spec without fragment, if `url` is
++// a valid https URL without credentials and without explicit port. Other URLs
++// are never served locally.
++std::optional<std::string> GetLookupKey(const GURL& url);
++
++// The entry whose URL is exactly `url` (see GetLookupKey()), or nullptr.
++const ManifestEntry* FindManifestEntryIn(
++    base::span<const ManifestEntry> manifest,
++    const GURL& url);
++const ManifestEntry* FindManifestEntry(const GURL& url);
++
++}  // namespace localcdn
++
++#endif  // COMPONENTS_LOCALCDN_LOCALCDN_MANIFEST_H_
+diff --git a/components/localcdn/localcdn_partition_memory.cc b/components/localcdn/localcdn_partition_memory.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_partition_memory.cc
+@@ -0,0 +1,119 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "components/localcdn/localcdn_partition_memory.h"
++
++#include <memory>
++
++namespace localcdn {
++
++namespace {
++
++const char kUserDataKey[] = "kromite_localcdn_partition_memory";
++
++}  // namespace
++
++// static
++LocalCdnPartitionMemory* LocalCdnPartitionMemory::FromContext(
++    base::SupportsUserData* context,
++    bool create) {
++  auto* memory =
++      static_cast<LocalCdnPartitionMemory*>(context->GetUserData(kUserDataKey));
++  if (!memory && create) {
++    auto new_memory = std::make_unique<LocalCdnPartitionMemory>();
++    memory = new_memory.get();
++    context->SetUserData(kUserDataKey, std::move(new_memory));
++  }
++  return memory;
++}
++
++LocalCdnPartitionMemory::LocalCdnPartitionMemory() = default;
++
++LocalCdnPartitionMemory::~LocalCdnPartitionMemory() = default;
++
++const LocalCdnPartitionMemory::Response* LocalCdnPartitionMemory::Find(
++    const std::string& cache_key) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  auto it = responses_.Get(cache_key);
++  if (it == responses_.end()) {
++    return nullptr;
++  }
++  it->second.last_used = base::Time::Now();
++  return &it->second;
++}
++
++void LocalCdnPartitionMemory::Add(const std::string& cache_key,
++                                  const Response& response) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  responses_.Put(cache_key, response);
++}
++
++LocalCdnPartitionMemory::Protocol& LocalCdnPartitionMemory::GetProtocol(
++    const std::string& connection_key) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  auto it = protocols_.Get(connection_key);
++  if (it == protocols_.end()) {
++    it = protocols_.Put(connection_key, Protocol());
++  }
++  return it->second;
++}
++
++void LocalCdnPartitionMemory::NoteRealResponse(
++    const std::string& connection_key,
++    std::string_view alpn,
++    bool alt_svc_h3) {
++  Protocol& protocol = GetProtocol(connection_key);
++  protocol.real_alpn = std::string(alpn);
++  protocol.real_alt_svc_h3 = alt_svc_h3;
++  // Chosen again at the next local copy, from what Chrome now knows.
++  protocol.chosen.clear();
++}
++
++bool LocalCdnPartitionMemory::HasOpenConnection(
++    const std::string& connection_key,
++    base::TimeTicks when) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  auto it = connections_.Peek(connection_key);
++  return it != connections_.end() &&
++         when <= it->second + kConnectionIdleTimeout;
++}
++
++void LocalCdnPartitionMemory::UseConnection(const std::string& connection_key,
++                                            base::TimeTicks until) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  auto it = connections_.Peek(connection_key);
++  if (it != connections_.end() && it->second > until) {
++    until = it->second;
++  }
++  connections_.Put(connection_key, until);
++}
++
++void LocalCdnPartitionMemory::ClearBetween(base::Time begin, base::Time end) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  // Clearing the HTTP cache also closes the connections that could reveal it,
++  // and clears the networking history (alternative services, host cache:
++  // BrowsingDataRemoverImpl calls ClearNetworkingHistoryBetween()).
++  connections_.Clear();
++  protocols_.Clear();
++  if (begin.is_null() && end.is_max()) {
++    responses_.Clear();
++    return;
++  }
++  for (auto it = responses_.begin(); it != responses_.end();) {
++    if (it->second.last_used >= begin && it->second.last_used <= end) {
++      it = responses_.Erase(it);
++    } else {
++      ++it;
++    }
++  }
++}
++
++void LocalCdnPartitionMemory::Clear() {
++  ClearBetween(base::Time(), base::Time::Max());
++}
++
++base::WeakPtr<LocalCdnPartitionMemory> LocalCdnPartitionMemory::GetWeakPtr() {
++  return weak_factory_.GetWeakPtr();
++}
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_partition_memory.h b/components/localcdn/localcdn_partition_memory.h
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_partition_memory.h
+@@ -0,0 +1,109 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef COMPONENTS_LOCALCDN_LOCALCDN_PARTITION_MEMORY_H_
++#define COMPONENTS_LOCALCDN_LOCALCDN_PARTITION_MEMORY_H_
++
++#include <stddef.h>
++
++#include <string>
++#include <string_view>
++
++#include "base/containers/lru_cache.h"
++#include "base/memory/weak_ptr.h"
++#include "base/supports_user_data.h"
++#include "base/sequence_checker.h"
++#include "base/time/time.h"
++
++namespace localcdn {
++
++// What the HTTP cache of a profile would hold if the copies served locally had
++// come from the CDN: the HTTP cache keys (partition and URL) already answered
++// once, and the connections to the CDN hosts that would still be open. With it,
++// a local copy looks like a network response the first time in a partition,
++// and like a cached response afterwards, as the CDN copy would.
++//
++// Memory only, never written to disk; one per profile, see FromContext() (an
++// off-the-record profile has its own, gone with it). Cleared with the HTTP
++// cache, see ClearBetween(). Bounded: the oldest entries are forgotten first,
++// as the HTTP cache evicts its least recently used entries.
++class LocalCdnPartitionMemory : public base::SupportsUserData::Data {
++ public:
++  struct Response {
++    // Date of the first response, sent again as its Date header.
++    base::Time date;
++    // Last time the entry was used, for the deletion of a time range.
++    base::Time last_used;
++    // The first response is delayed: no cached response before it ends.
++    base::TimeTicks ready;
++    // Protocol of the first response, which the HTTP cache keeps.
++    std::string protocol;
++  };
++
++  // What Chrome knows of the protocol of a CDN host, for a pool of
++  // connections (network anonymization key and host).
++  struct Protocol {
++    // The protocol chosen for the local copies; empty until chosen.
++    std::string chosen;
++    // The last real response from the host, if any: its protocol and whether
++    // it advertised HTTP/3 with Alt-Svc.
++    std::string real_alpn;
++    bool real_alt_svc_h3 = false;
++  };
++
++  static constexpr size_t kMaxResponses = 20000;
++  static constexpr size_t kMaxConnections = 1000;
++  // How long an unused HTTP/2 connection to a CDN is assumed to stay open.
++  static constexpr base::TimeDelta kConnectionIdleTimeout = base::Minutes(1);
++
++  // The memory of `context` (a content::BrowserContext), created if `create`;
++  // nullptr if there is none and `create` is false.
++  static LocalCdnPartitionMemory* FromContext(base::SupportsUserData* context,
++                                              bool create);
++
++  LocalCdnPartitionMemory();
++  LocalCdnPartitionMemory(const LocalCdnPartitionMemory&) = delete;
++  LocalCdnPartitionMemory& operator=(const LocalCdnPartitionMemory&) = delete;
++  ~LocalCdnPartitionMemory() override;
++
++  // The response for `cache_key` if one was given, marked as used now;
++  // nullptr otherwise.
++  const Response* Find(const std::string& cache_key);
++  void Add(const std::string& cache_key, const Response& response);
++
++  // The protocol state of `connection_key`, created empty if needed.
++  Protocol& GetProtocol(const std::string& connection_key);
++  // Notes a real response from the CDN host of `connection_key`: the choice
++  // for the next local copies follows what Chrome now knows.
++  void NoteRealResponse(const std::string& connection_key,
++                        std::string_view alpn,
++                        bool alt_svc_h3);
++
++  // Whether a connection for `connection_key` would still be open at `when`.
++  bool HasOpenConnection(const std::string& connection_key,
++                         base::TimeTicks when);
++  // Notes a connection for `connection_key` used until `until`.
++  void UseConnection(const std::string& connection_key, base::TimeTicks until);
++
++  // Forgets the responses last used in [begin, end] (all of them for a null
++  // `begin` and a max `end`), and every connection, as the deletion of the
++  // HTTP cache does.
++  void ClearBetween(base::Time begin, base::Time end);
++  void Clear();
++
++  size_t size() const { return responses_.size(); }
++
++  base::WeakPtr<LocalCdnPartitionMemory> GetWeakPtr();
++
++ private:
++  base::LRUCache<std::string, Response> responses_{kMaxResponses};
++  base::LRUCache<std::string, base::TimeTicks> connections_{kMaxConnections};
++  base::LRUCache<std::string, Protocol> protocols_{kMaxConnections};
++
++  SEQUENCE_CHECKER(sequence_checker_);
++  base::WeakPtrFactory<LocalCdnPartitionMemory> weak_factory_{this};
++};
++
++}  // namespace localcdn
++
++#endif  // COMPONENTS_LOCALCDN_LOCALCDN_PARTITION_MEMORY_H_
+diff --git a/components/localcdn/localcdn_policy.cc b/components/localcdn/localcdn_policy.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_policy.cc
+@@ -0,0 +1,293 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "components/localcdn/localcdn_policy.h"
++
++#include <stdint.h>
++
++#include <array>
++#include <utility>
++
++#include "base/containers/fixed_flat_set.h"
++#include "base/containers/flat_set.h"
++#include "base/containers/span.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_split.h"
++#include "base/strings/string_util.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/time/time.h"
++#include "components/localcdn/localcdn_integrity.h"
++#include "crypto/hash.h"
++#include "net/http/http_request_headers.h"
++#include "net/http/http_response_headers.h"
++#include "net/http/http_util.h"
++#include "net/http/http_version.h"
++#include "services/network/public/cpp/cors/cors.h"
++#include "services/network/public/cpp/parsed_headers.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/mojom/fetch_api.mojom-shared.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "third_party/brotli/include/brotli/decode.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace localcdn {
++
++namespace {
++
++using network::mojom::CredentialsMode;
++using network::mojom::RequestDestination;
++using network::mojom::RequestMode;
++
++// Header that grit puts before a resource compressed with brotli (see
++// ui::ResourceBundle::kBrotliConst): two magic bytes, then the size of the
++// uncompressed resource on 6 bytes, little-endian.
++constexpr std::array<uint8_t, 2> kBrotliMagic = {0x1e, 0x9b};
++constexpr size_t kBrotliHeaderSize = 8;
++
++bool DestinationMatches(ResourceKind kind, RequestDestination destination) {
++  switch (kind) {
++    case ResourceKind::kScript:
++      return destination == RequestDestination::kScript;
++    case ResourceKind::kStyle:
++      return destination == RequestDestination::kStyle;
++    case ResourceKind::kFont:
++      return destination == RequestDestination::kFont;
++    case ResourceKind::kImage:
++      return destination == RequestDestination::kImage;
++  }
++  return false;
++}
++
++std::optional<std::string> Decompress(std::string_view raw) {
++  base::span<const uint8_t> bytes = base::as_byte_span(raw);
++  if (bytes.size() < kBrotliHeaderSize || bytes[0] != kBrotliMagic[0] ||
++      bytes[1] != kBrotliMagic[1]) {
++    // Not compressed.
++    if (raw.size() > kMaxResourceSize) {
++      return std::nullopt;
++    }
++    return std::string(raw);
++  }
++  uint64_t size = 0;
++  for (size_t i = 0; i < kBrotliHeaderSize - 2; ++i) {
++    size |= static_cast<uint64_t>(bytes[2 + i]) << (8 * i);
++  }
++  if (size == 0 || size > kMaxResourceSize) {
++    return std::nullopt;
++  }
++  std::string output(static_cast<size_t>(size), '\0');
++  size_t output_size = output.size();
++  base::span<const uint8_t> input = bytes.subspan(kBrotliHeaderSize);
++  if (BrotliDecoderDecompress(
++          input.size(), input.data(), &output_size,
++          reinterpret_cast<uint8_t*>(output.data())) !=
++          BROTLI_DECODER_RESULT_SUCCESS ||
++      output_size != output.size()) {
++    return std::nullopt;
++  }
++  return output;
++}
++
++}  // namespace
++
++const ManifestEntry* FindEntryForRequestIn(
++    base::span<const ManifestEntry> manifest,
++    const network::ResourceRequest& request) {
++  const ManifestEntry* entry = FindManifestEntryIn(manifest, request.url);
++  if (!entry) {
++    return nullptr;
++  }
++  if (request.method != net::HttpRequestHeaders::kGetMethod ||
++      request.headers.HasHeader(net::HttpRequestHeaders::kRange) ||
++      !request.expected_public_keys.empty() ||
++      !DestinationMatches(entry->kind, request.destination)) {
++    return nullptr;
++  }
++  // Same-origin requests to a CDN (a page of the CDN itself) are left alone.
++  if (!request.request_initiator ||
++      request.request_initiator->IsSameOriginWith(request.url)) {
++    return nullptr;
++  }
++  const HeaderSet& headers = GetHeaderSet(*entry);
++  switch (request.mode) {
++    case RequestMode::kNoCors:
++      // With COEP or Document-Isolation-Policy, the network service blocks
++      // no-cors responses without this header.
++      if (headers.cross_origin_resource_policy != "cross-origin") {
++        return nullptr;
++      }
++      return entry;
++    case RequestMode::kCors:
++      // "Access-Control-Allow-Origin: *" fails with credentials: the network
++      // gives the error that the page would get.
++      if (request.credentials_mode == CredentialsMode::kInclude ||
++          headers.access_control_allow_origin != "*") {
++        return nullptr;
++      }
++      return entry;
++    default:
++      return nullptr;
++  }
++}
++
++const ManifestEntry* FindEntryForRequest(
++    const network::ResourceRequest& request) {
++  return FindEntryForRequestIn(GetManifest(), request);
++}
++
++std::optional<std::string> PrepareBody(std::string_view raw,
++                                       std::string_view expected_sha256_hex,
++                                       std::string_view fetch_integrity) {
++  std::optional<std::string> body = Decompress(raw);
++  if (!body) {
++    return std::nullopt;
++  }
++  if (base::HexEncodeLower(crypto::hash::Sha256(*body)) !=
++      expected_sha256_hex) {
++    return std::nullopt;
++  }
++  switch (CheckIntegrity(fetch_integrity, *body)) {
++    case IntegrityResult::kNoIntegrity:
++    case IntegrityResult::kMatch:
++      return body;
++    case IntegrityResult::kMismatch:
++    case IntegrityResult::kUnsupported:
++      return std::nullopt;
++  }
++  return std::nullopt;
++}
++
++network::mojom::URLResponseHeadPtr CreateResponseHead(
++    const ManifestEntry& entry,
++    const network::ResourceRequest& request,
++    size_t body_size,
++    base::Time date) {
++  const HeaderSet& set = GetHeaderSet(entry);
++  const std::string date_value = net::HttpUtil::TimeFormatHTTP(date);
++  // The headers of the CDN response, as a copy of it found in the HTTP cache
++  // would have them: Content-Encoding, and a Content-Length that is the size of
++  // the encoded body. The body itself is decoded, as the network service
++  // passes it on for a CDN response: these headers only inform (Resource
++  // Timing contentEncoding), nothing decodes the body again.
++  const bool encoded =
++      !set.content_encoding.empty() && entry.encoded_body_size > 0;
++  const int64_t content_length =
++      encoded ? static_cast<int64_t>(entry.encoded_body_size)
++              : static_cast<int64_t>(body_size);
++  // The builder keeps string_views until Build(): the value must outlive it.
++  const std::string content_length_value =
++      base::NumberToString(content_length);
++  net::HttpResponseHeaders::Builder builder(net::HttpVersion(1, 1), "200 OK");
++  builder.AddHeader("Content-Type", set.content_type);
++  if (encoded) {
++    builder.AddHeader("Content-Encoding", set.content_encoding);
++  }
++  builder.AddHeader("Content-Length", content_length_value);
++  builder.AddHeader("Date", date_value);
++  if (!set.cache_control.empty()) {
++    builder.AddHeader("Cache-Control", set.cache_control);
++  }
++  if (!entry.last_modified.empty()) {
++    builder.AddHeader("Last-Modified", entry.last_modified);
++  }
++  if (!entry.etag.empty()) {
++    builder.AddHeader("ETag", entry.etag);
++  }
++  if (!set.vary.empty()) {
++    builder.AddHeader("Vary", set.vary);
++  }
++  if (!set.access_control_allow_origin.empty()) {
++    builder.AddHeader("Access-Control-Allow-Origin",
++                      set.access_control_allow_origin);
++  }
++  if (!set.cross_origin_resource_policy.empty()) {
++    builder.AddHeader("Cross-Origin-Resource-Policy",
++                      set.cross_origin_resource_policy);
++  }
++  if (!set.timing_allow_origin.empty()) {
++    builder.AddHeader("Timing-Allow-Origin", set.timing_allow_origin);
++  }
++  if (set.nosniff) {
++    builder.AddHeader("X-Content-Type-Options", "nosniff");
++  }
++
++  auto head = network::mojom::URLResponseHead::New();
++  head->headers = builder.Build();
++  // The headers are fixed by the manifest, not received from the network:
++  // they can be parsed in the browser process.
++  head->parsed_headers =
++      network::PopulateParsedHeaders(head->headers.get(), request.url);
++  head->headers->GetMimeTypeAndCharset(&head->mime_type, &head->charset);
++  head->content_length = content_length;
++  // FindEntryForRequest() only accepts cross-origin requests.
++  head->response_type = network::cors::CalculateResponseType(
++      request.mode, /*is_request_considered_same_origin=*/false);
++  head->timing_allow_passed = set.timing_allow_origin == "*";
++  const base::Time now = base::Time::Now();
++  const base::TimeTicks now_ticks = base::TimeTicks::Now();
++  head->request_time = now;
++  head->response_time = now;
++  head->request_start = now_ticks;
++  head->response_start = now_ticks;
++  head->load_timing.request_start_time = now;
++  head->load_timing.request_start = now_ticks;
++  head->load_timing.send_start = now_ticks;
++  head->load_timing.send_end = now_ticks;
++  head->load_timing.receive_headers_start = now_ticks;
++  head->load_timing.receive_headers_end = now_ticks;
++  return head;
++}
++
++bool IsCdnHost(std::string_view host) {
++  static const base::NoDestructor<base::flat_set<std::string>> hosts([] {
++    std::vector<std::string> list;
++    for (const ManifestEntry& entry : GetManifest()) {
++      list.push_back(GURL(entry.url).GetHost());
++    }
++    return base::flat_set<std::string>(std::move(list));
++  }());
++  return hosts->contains(host);
++}
++
++std::string_view ChooseProtocol(std::string_view host,
++                                const ProtocolHint& hint) {
++  // CDN hosts whose DNS HTTPS record advertised h3 when the resources were
++  // built (12 Dec. 2026; cdn.jsdelivr.net, ajax.googleapis.com,
++  // code.jquery.com, ajax.aspnetcdn.com, code.angularjs.org had no HTTPS
++  // record, cdn.datatables.net advertised h2 only).
++  static constexpr auto kAdvertiseH3 =
++      base::MakeFixedFlatSet<std::string_view>(
++          {"cdnjs.cloudflare.com", "maxcdn.bootstrapcdn.com",
++           "stackpath.bootstrapcdn.com", "unpkg.com"});
++  if (!hint.quic_enabled) {
++    return "h2";
++  }
++  if (hint.dns_advertises_h3.has_value()) {
++    return *hint.dns_advertises_h3 ? "h3" : "h2";
++  }
++  return hint.resolver_queries_https && kAdvertiseH3.contains(host) ? "h3"
++                                                                    : "h2";
++}
++
++std::string_view ProtocolAfterRealResponse(std::string_view alpn,
++                                           bool advertises_alt_svc_h3,
++                                           bool quic_enabled) {
++  if (alpn == "h3") {
++    return "h3";
++  }
++  return advertises_alt_svc_h3 && quic_enabled ? "h3" : "h2";
++}
++
++bool AltSvcAdvertisesH3(std::string_view alt_svc) {
++  for (std::string_view part : base::SplitStringPiece(
++           alt_svc, ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    if (base::StartsWith(part, "h3=")) {
++      return true;
++    }
++  }
++  return false;
++}
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_policy.h b/components/localcdn/localcdn_policy.h
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_policy.h
+@@ -0,0 +1,100 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef COMPONENTS_LOCALCDN_LOCALCDN_POLICY_H_
++#define COMPONENTS_LOCALCDN_LOCALCDN_POLICY_H_
++
++#include <stddef.h>
++
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/containers/span.h"
++#include "base/time/time.h"
++#include "components/localcdn/localcdn_manifest.h"
++#include "services/network/public/mojom/url_response_head.mojom-forward.h"
++
++namespace network {
++struct ResourceRequest;
++}
++
++namespace localcdn {
++
++// Largest resource that is served locally (and largest size that a
++// compressed resource may announce).
++inline constexpr size_t kMaxResourceSize = 8 * 1024 * 1024;
++
++// The manifest entry to serve for `request`, or nullptr if the request must
++// go to the network. A request is served locally only when the local response
++// is exactly what the CDN would send and the renderer would accept:
++// - its URL is exactly a URL of the manifest (https, no query or fragment
++//   unless the manifest has that exact URL);
++// - GET, no Range header, no signature-based integrity;
++// - its destination matches the resource (script, style, font, image);
++// - cross-origin, in no-cors mode (the CDN sent
++//   Cross-Origin-Resource-Policy: cross-origin, so COEP and CORP checks pass)
++//   or in cors mode without credentials (the CDN sent
++//   Access-Control-Allow-Origin: *).
++// The integrity metadata of the request is checked later, against the body.
++const ManifestEntry* FindEntryForRequestIn(
++    base::span<const ManifestEntry> manifest,
++    const network::ResourceRequest& request);
++const ManifestEntry* FindEntryForRequest(
++    const network::ResourceRequest& request);
++
++// Turns `raw`, a resource of the data pack (possibly compressed with brotli by
++// grit), into the body to serve. Returns nullopt, and the request must go to
++// the network, if the resource does not decompress, is larger than
++// kMaxResourceSize, does not have the SHA-256 `expected_sha256_hex`, or does
++// not match `fetch_integrity` (see CheckIntegrity()).
++std::optional<std::string> PrepareBody(std::string_view raw,
++                                       std::string_view expected_sha256_hex,
++                                       std::string_view fetch_integrity);
++
++// The response head of a local response for `request` and `entry`, with the
++// headers that the CDN sent and `date` as its Date header (the time of the
++// first response in the partition of the HTTP cache).
++network::mojom::URLResponseHeadPtr CreateResponseHead(
++    const ManifestEntry& entry,
++    const network::ResourceRequest& request,
++    size_t body_size,
++    base::Time date);
++
++// Whether `host` is the host of a CDN URL of the manifest.
++bool IsCdnHost(std::string_view host);
++
++// What Chrome knows, without a network request, when it would first request a
++// CDN host: see ChooseProtocol().
++struct ProtocolHint {
++  // QUIC is not disabled (setting or policy QuicAllowed, --disable-quic).
++  bool quic_enabled = false;
++  // The resolver of the profile queries DNS HTTPS records (built-in resolver,
++  // DNS-over-HTTPS or not).
++  bool resolver_queries_https = false;
++  // From the host cache: whether the HTTPS record of the host advertises h3;
++  // nullopt if the host cache has no HTTPS record for it.
++  std::optional<bool> dns_advertises_h3;
++};
++
++// The protocol ("h3" or "h2") that Chrome would use for a first request to
++// `host` (net::HttpStreamFactory::JobController): HTTP/3 when QUIC is enabled
++// and the DNS HTTPS record of the host advertises h3 (DNS_ALPN_H3 job, which
++// wins the race against TCP and TLS); otherwise HTTP/2. Without the record in
++// the host cache, the records that the CDNs published when the resources were
++// built are used, if the resolver would query them.
++std::string_view ChooseProtocol(std::string_view host, const ProtocolHint& hint);
++
++// The protocol that Chrome would use for the next request to a host after a
++// real response over `alpn` from it: HTTP/3 once an Alt-Svc for h3 is known
++// (ALTERNATIVE job) and QUIC is enabled.
++std::string_view ProtocolAfterRealResponse(std::string_view alpn,
++                                           bool advertises_alt_svc_h3,
++                                           bool quic_enabled);
++
++// Whether an Alt-Svc header value advertises HTTP/3.
++bool AltSvcAdvertisesH3(std::string_view alt_svc);
++
++}  // namespace localcdn
++
++#endif  // COMPONENTS_LOCALCDN_LOCALCDN_POLICY_H_
+diff --git a/components/localcdn/localcdn_unittest.cc b/components/localcdn/localcdn_unittest.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_unittest.cc
+@@ -0,0 +1,1067 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include <stddef.h>
++#include <stdint.h>
++
++#include <algorithm>
++#include <array>
++#include <memory>
++#include <optional>
++#include <set>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++#include "base/base64.h"
++#include "base/files/file_path.h"
++#include "base/functional/bind.h"
++#include "base/no_destructor.h"
++#include "base/path_service.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/test/scoped_feature_list.h"
++#include "base/test/task_environment.h"
++#include "base/time/time.h"
++#include "components/localcdn/localcdn_integrity.h"
++#include "components/localcdn/localcdn_manifest.h"
++#include "components/localcdn/localcdn_partition_memory.h"
++#include "components/localcdn/localcdn_policy.h"
++#include "components/localcdn/localcdn_url_loader_factory.h"
++#include "crypto/hash.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/base/big_buffer.h"
++#include "mojo/public/cpp/system/data_pipe_utils.h"
++#include "net/base/features.h"
++#include "net/base/load_flags.h"
++#include "net/base/load_timing_info.h"
++#include "net/base/network_isolation_key.h"
++#include "net/base/schemeful_site.h"
++#include "net/http/http_request_headers.h"
++#include "net/http/http_response_headers.h"
++#include "net/http/http_util.h"
++#include "net/http/http_version.h"
++#include "mojo/public/cpp/system/data_pipe.h"
++#include "mojo/public/cpp/bindings/receiver.h"
++#include "mojo/public/cpp/bindings/receiver_set.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/url_loader_completion_status.h"
++#include "services/network/public/mojom/early_hints.mojom.h"
++#include "services/network/public/mojom/url_loader.mojom.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/mojom/fetch_api.mojom-shared.h"
++#include "services/network/public/mojom/url_loader_factory.mojom.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "third_party/fuzztest/src/fuzztest/fuzztest.h"
++#include "ui/base/resource/data_pack.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace localcdn {
++
++namespace {
++
++using network::mojom::CredentialsMode;
++using network::mojom::RequestDestination;
++using network::mojom::RequestMode;
++
++// The data pack built from the resources, as shipped.
++const ui::DataPack& GetPack() {
++  static base::NoDestructor<std::unique_ptr<ui::DataPack>> pack([] {
++    base::FilePath gen;
++    CHECK(base::PathService::Get(base::DIR_GEN_TEST_DATA_ROOT, &gen));
++    auto data_pack = std::make_unique<ui::DataPack>(ui::k100Percent);
++    CHECK(data_pack->LoadFromPath(
++        gen.AppendASCII("third_party/localcdn/localcdn_resources.pak")));
++    return data_pack;
++  }());
++  return **pack;
++}
++
++std::string_view GetRaw(int resource_id) {
++  return GetPack().GetStringView(resource_id).value_or(std::string_view());
++}
++
++std::string Sha256Hex(std::string_view data) {
++  return base::HexEncodeLower(crypto::hash::Sha256(data));
++}
++
++std::string Integrity(std::string_view prefix,
++                      crypto::hash::HashKind kind,
++                      std::string_view body) {
++  std::vector<uint8_t> digest(crypto::hash::DigestSizeForHashKind(kind));
++  crypto::hash::Hash(kind, body, digest);
++  return std::string(prefix) + "-" + base::Base64Encode(digest);
++}
++
++const ManifestEntry& JQueryOnCdnjs() {
++  for (const ManifestEntry& entry : GetManifest()) {
++    if (entry.url ==
++        "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js") {
++      return entry;
++    }
++  }
++  NOTREACHED();
++}
++
++network::ResourceRequest ScriptRequest(std::string_view url) {
++  network::ResourceRequest request;
++  request.url = GURL(url);
++  request.method = "GET";
++  request.destination = RequestDestination::kScript;
++  request.mode = RequestMode::kNoCors;
++  request.credentials_mode = CredentialsMode::kInclude;
++  request.request_initiator =
++      url::Origin::Create(GURL("https://www.example.com/"));
++  return request;
++}
++
++RequestDestination DestinationFor(ResourceKind kind) {
++  switch (kind) {
++    case ResourceKind::kScript:
++      return RequestDestination::kScript;
++    case ResourceKind::kStyle:
++      return RequestDestination::kStyle;
++    case ResourceKind::kFont:
++      return RequestDestination::kFont;
++    case ResourceKind::kImage:
++      return RequestDestination::kImage;
++  }
++}
++
++// --- Manifest ---------------------------------------------------------------
++
++TEST(LocalCdnManifestTest, EntriesAreCanonicalAndConsistent) {
++  ASSERT_GT(GetManifest().size(), 100u);
++  std::set<int> resource_ids;
++  for (const ManifestEntry& entry : GetManifest()) {
++    SCOPED_TRACE(entry.url);
++    const GURL url(entry.url);
++    ASSERT_TRUE(url.is_valid());
++    EXPECT_TRUE(url.SchemeIs("https"));
++    EXPECT_EQ(GetLookupKey(url), std::string(entry.url));
++    EXPECT_EQ(FindManifestEntry(url), &entry);
++    EXPECT_EQ(entry.sha256_hex.size(), 64u);
++    EXPECT_GT(entry.encoded_body_size, 0u);
++    EXPECT_EQ(entry.sha256_hex, base::ToLowerASCII(entry.sha256_hex));
++    EXPECT_LT(entry.header_set, GetHeaderSets().size());
++    EXPECT_FALSE(GetHeaderSet(entry).content_type.empty());
++    resource_ids.insert(entry.resource_id);
++  }
++  // Several URLs share a resource when the CDNs serve the same bytes.
++  EXPECT_LT(resource_ids.size(), GetManifest().size());
++}
++
++// Every resource of the data pack has the SHA-256 of the manifest: this is
++// what Kromite serves.
++TEST(LocalCdnManifestTest, EveryResourceHasTheManifestSha256) {
++  for (const ManifestEntry& entry : GetManifest()) {
++    SCOPED_TRACE(entry.url);
++    std::string_view raw = GetRaw(entry.resource_id);
++    ASSERT_FALSE(raw.empty());
++    std::optional<std::string> body =
++        PrepareBody(raw, entry.sha256_hex, /*fetch_integrity=*/"");
++    ASSERT_TRUE(body);
++    EXPECT_EQ(Sha256Hex(*body), entry.sha256_hex);
++  }
++}
++
++TEST(LocalCdnManifestTest, OnlyTheExactUrlMatches) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  const std::string url(entry.url);
++  EXPECT_EQ(FindManifestEntry(GURL(url)), &entry);
++  // Canonicalization: same request on the wire.
++  EXPECT_EQ(FindManifestEntry(GURL("https://CDNJS.cloudflare.com/ajax/libs/"
++                                   "jquery/3.7.1/jquery.min.js")),
++            &entry);
++  EXPECT_EQ(FindManifestEntry(GURL(url + "#fragment")), &entry);
++  EXPECT_EQ(FindManifestEntry(GURL("https://cdnjs.cloudflare.com:443/ajax/"
++                                   "libs/jquery/3.7.1/jquery.min.js")),
++            &entry);
++  // Anything else goes to the network.
++  for (std::string_view other : {
++           "http://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js",
++           "https://cdnjs.cloudflare.com:8443/ajax/libs/jquery/3.7.1/"
++           "jquery.min.js",
++           "https://user@cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/"
++           "jquery.min.js",
++           "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js?",
++           "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/"
++           "jquery.min.js?v=1",
++           "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/JQUERY.min.js",
++           // A version that does not exist.
++           "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.9/jquery.min.js",
++           "https://cdnjs.cloudflare.com./ajax/libs/jquery/3.7.1/jquery.min.js",
++           "https://evil.cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/"
++           "jquery.min.js",
++           "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.j",
++           "https://cdn.jsdelivr.net/npm/jquery@3/dist/jquery.min.js",
++           "https://cdn.jsdelivr.net/npm/jquery@latest/dist/jquery.min.js",
++           "https://cdn.jsdelivr.net/npm/jquery/dist/jquery.min.js",
++       }) {
++    EXPECT_EQ(FindManifestEntry(GURL(other)), nullptr) << other;
++  }
++}
++
++// --- Request policy ---------------------------------------------------------
++
++TEST(LocalCdnPolicyTest, ServesCrossOriginScripts) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  network::ResourceRequest request = ScriptRequest(entry.url);
++  EXPECT_EQ(FindEntryForRequest(request), &entry);
++
++  // cors mode without credentials (crossorigin="anonymous").
++  request.mode = RequestMode::kCors;
++  request.credentials_mode = CredentialsMode::kSameOrigin;
++  EXPECT_EQ(FindEntryForRequest(request), &entry);
++  request.credentials_mode = CredentialsMode::kOmit;
++  EXPECT_EQ(FindEntryForRequest(request), &entry);
++}
++
++TEST(LocalCdnPolicyTest, LeavesOtherRequestsToTheNetwork) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  const network::ResourceRequest base = ScriptRequest(entry.url);
++
++  network::ResourceRequest request = base;
++  request.method = "POST";
++  EXPECT_FALSE(FindEntryForRequest(request));
++
++  request = base;
++  request.method = "HEAD";
++  EXPECT_FALSE(FindEntryForRequest(request));
++
++  for (RequestDestination destination :
++       {RequestDestination::kEmpty, RequestDestination::kStyle,
++        RequestDestination::kDocument, RequestDestination::kIframe,
++        RequestDestination::kWorker, RequestDestination::kServiceWorker,
++        RequestDestination::kSharedWorker, RequestDestination::kImage}) {
++    request = base;
++    request.destination = destination;
++    EXPECT_FALSE(FindEntryForRequest(request));
++  }
++
++  for (RequestMode mode : {RequestMode::kSameOrigin, RequestMode::kNavigate,
++                           RequestMode::kCorsWithForcedPreflight}) {
++    request = base;
++    request.mode = mode;
++    EXPECT_FALSE(FindEntryForRequest(request));
++  }
++
++  // crossorigin="use-credentials": "Access-Control-Allow-Origin: *" fails.
++  request = base;
++  request.mode = RequestMode::kCors;
++  request.credentials_mode = CredentialsMode::kInclude;
++  EXPECT_FALSE(FindEntryForRequest(request));
++
++  // A page of the CDN itself, or no initiator.
++  request = base;
++  request.request_initiator = url::Origin::Create(GURL(entry.url));
++  EXPECT_FALSE(FindEntryForRequest(request));
++  request = base;
++  request.request_initiator.reset();
++  EXPECT_FALSE(FindEntryForRequest(request));
++
++  request = base;
++  request.headers.SetHeader(net::HttpRequestHeaders::kRange, "bytes=0-10");
++  EXPECT_FALSE(FindEntryForRequest(request));
++
++  request = base;
++  request.expected_public_keys.push_back(std::vector<uint8_t>(32, 1));
++  EXPECT_FALSE(FindEntryForRequest(request));
++}
++
++TEST(LocalCdnPolicyTest, DestinationMustMatchTheResource) {
++  for (ResourceKind kind : {ResourceKind::kStyle, ResourceKind::kFont}) {
++    const ManifestEntry* entry = nullptr;
++    // A file whose CDN allows both no-cors (CORP cross-origin) and cors
++    // (ACAO *) requests: the destination is then the only thing tested.
++    for (const ManifestEntry& candidate : GetManifest()) {
++      const HeaderSet& headers = GetHeaderSet(candidate);
++      if (candidate.kind == kind &&
++          headers.cross_origin_resource_policy == "cross-origin" &&
++          headers.access_control_allow_origin == "*") {
++        entry = &candidate;
++        break;
++      }
++    }
++    ASSERT_TRUE(entry);
++    network::ResourceRequest request = ScriptRequest(entry->url);
++    EXPECT_FALSE(FindEntryForRequest(request));
++    request.destination = DestinationFor(kind);
++    if (kind == ResourceKind::kFont) {
++      // Fonts are fetched in cors mode, same-origin credentials.
++      request.mode = RequestMode::kCors;
++      request.credentials_mode = CredentialsMode::kSameOrigin;
++    }
++    EXPECT_EQ(FindEntryForRequest(request), entry);
++  }
++}
++
++// --- Integrity --------------------------------------------------------------
++
++TEST(LocalCdnIntegrityTest, FollowsSubresourceIntegrity) {
++  using crypto::hash::HashKind;
++  const std::string body = "console.log('kromite');";
++  const std::string other = "console.log('other');";
++  const std::string good256 = Integrity("sha256", HashKind::kSha256, body);
++  const std::string good384 = Integrity("sha384", HashKind::kSha384, body);
++  const std::string good512 = Integrity("sha512", HashKind::kSha512, body);
++  const std::string bad256 = Integrity("sha256", HashKind::kSha256, other);
++  const std::string bad512 = Integrity("sha512", HashKind::kSha512, other);
++
++  EXPECT_EQ(CheckIntegrity("", body), IntegrityResult::kNoIntegrity);
++  EXPECT_EQ(CheckIntegrity("  \t\n", body), IntegrityResult::kNoIntegrity);
++  EXPECT_EQ(CheckIntegrity(good256, body), IntegrityResult::kMatch);
++  EXPECT_EQ(CheckIntegrity(good384, body), IntegrityResult::kMatch);
++  EXPECT_EQ(CheckIntegrity(good512, body), IntegrityResult::kMatch);
++  EXPECT_EQ(CheckIntegrity(bad256, body), IntegrityResult::kMismatch);
++  // Several hashes of the same algorithm: one match is enough.
++  EXPECT_EQ(CheckIntegrity(bad256 + " " + good256, body),
++            IntegrityResult::kMatch);
++  // Only the strongest algorithm counts.
++  EXPECT_EQ(CheckIntegrity(good256 + " " + bad512, body),
++            IntegrityResult::kMismatch);
++  EXPECT_EQ(CheckIntegrity(bad256 + " " + good512, body),
++            IntegrityResult::kMatch);
++  // Options are ignored; base64url and "sha-256" are accepted, like Blink.
++  EXPECT_EQ(CheckIntegrity(good384 + "?foo=bar", body),
++            IntegrityResult::kMatch);
++  std::string url_safe = good512;
++  std::ranges::replace(url_safe, '+', '-');
++  std::ranges::replace(url_safe, '/', '_');
++  EXPECT_EQ(CheckIntegrity(url_safe, body), IntegrityResult::kMatch);
++  EXPECT_EQ(CheckIntegrity("sha-256-" + good256.substr(7), body),
++            IntegrityResult::kMatch);
++  // Unknown algorithms (Blink is case-sensitive) are ignored.
++  EXPECT_EQ(CheckIntegrity("md5-AAAA", body), IntegrityResult::kNoIntegrity);
++  EXPECT_EQ(CheckIntegrity("SHA256-" + good256.substr(7), body),
++            IntegrityResult::kNoIntegrity);
++  EXPECT_EQ(CheckIntegrity("md5-AAAA " + bad256, body),
++            IntegrityResult::kMismatch);
++  // Signatures are left to the network.
++  EXPECT_EQ(CheckIntegrity("ed25519-AAAA", body),
++            IntegrityResult::kUnsupported);
++  EXPECT_EQ(CheckIntegrity(good256 + " ed25519-AAAA", body),
++            IntegrityResult::kUnsupported);
++}
++
++TEST(LocalCdnIntegrityTest, PrepareBodyChecksEverything) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  std::string_view raw = GetRaw(entry.resource_id);
++  std::optional<std::string> body = PrepareBody(raw, entry.sha256_hex, "");
++  ASSERT_TRUE(body);
++
++  using crypto::hash::HashKind;
++  EXPECT_TRUE(PrepareBody(raw, entry.sha256_hex,
++                          Integrity("sha384", HashKind::kSha384, *body)));
++  EXPECT_FALSE(PrepareBody(raw, entry.sha256_hex,
++                           Integrity("sha384", HashKind::kSha384, "x")));
++  EXPECT_FALSE(PrepareBody(raw, entry.sha256_hex, "ed25519-AAAA"));
++  // A damaged or unexpected resource is never served.
++  EXPECT_FALSE(PrepareBody(raw, std::string(64, '0'), ""));
++  std::string damaged(raw);
++  damaged[damaged.size() / 2] ^= 0x55;
++  EXPECT_FALSE(PrepareBody(damaged, entry.sha256_hex, ""));
++  EXPECT_FALSE(PrepareBody(raw.substr(0, raw.size() / 2), entry.sha256_hex, ""));
++  // A brotli header that announces a huge size.
++  const std::string huge("\x1e\x9b\xff\xff\xff\xff\x00\x00", 8);
++  EXPECT_FALSE(PrepareBody(huge + "abc", entry.sha256_hex, ""));
++  // An uncompressed resource is served as is when its SHA-256 matches.
++  EXPECT_EQ(PrepareBody("plain", Sha256Hex("plain"), ""), "plain");
++}
++
++// --- Response ---------------------------------------------------------------
++
++TEST(LocalCdnResponseTest, RepeatsTheCdnHeaders) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  const HeaderSet& set = GetHeaderSet(entry);
++  network::ResourceRequest request = ScriptRequest(entry.url);
++  const base::Time date = base::Time::Now();
++  auto head = CreateResponseHead(entry, request, 1234, date);
++  ASSERT_TRUE(head->headers);
++  EXPECT_EQ(head->headers->response_code(), 200);
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Type"),
++            std::string(set.content_type));
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Access-Control-Allow-Origin"),
++            "*");
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Cross-Origin-Resource-Policy"),
++            "cross-origin");
++  EXPECT_EQ(head->mime_type, "application/javascript");
++  // cdnjs sends jQuery in brotli: the copy says so, and its Content-Length is
++  // the size of the encoded body, as on the network.
++  EXPECT_EQ(set.content_encoding, "br");
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Encoding"), "br");
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Length"),
++            base::NumberToString(entry.encoded_body_size));
++  EXPECT_EQ(head->content_length,
++            static_cast<int64_t>(entry.encoded_body_size));
++  EXPECT_EQ(head->response_type, network::mojom::FetchResponseType::kOpaque);
++  EXPECT_TRUE(head->parsed_headers);
++  // The cache headers of the CDN, so that Blink reuses the copy from its
++  // memory cache as it reuses the CDN copy, and the date of the response.
++  EXPECT_FALSE(set.cache_control.empty());
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Cache-Control"),
++            std::string(set.cache_control));
++  EXPECT_TRUE(head->headers->HasHeader("Last-Modified") ||
++              head->headers->HasHeader("ETag"));
++  EXPECT_EQ(head->headers->GetNormalizedHeader("Date"),
++            net::HttpUtil::TimeFormatHTTP(date));
++  EXPECT_GT(head->headers->GetFreshnessLifetimes(date).freshness,
++            base::Days(30));
++
++  request.mode = RequestMode::kCors;
++  request.credentials_mode = CredentialsMode::kSameOrigin;
++  head = CreateResponseHead(entry, request, 1, date);
++  EXPECT_EQ(head->response_type, network::mojom::FetchResponseType::kCors);
++}
++
++// --- Protocol ---------------------------------------------------------------
++
++// The protocol is the one that Chrome would use: HTTP/3 only with QUIC
++// enabled and a DNS HTTPS record (cached, or published by the CDN when the
++// resources were built and queried by the resolver) that advertises h3.
++TEST(LocalCdnProtocolTest, ChoosesTheProtocolOfChrome) {
++  EXPECT_EQ(ChooseProtocol("cdnjs.cloudflare.com", {}), "h2");
++  ProtocolHint hint;
++  hint.quic_enabled = true;
++  hint.resolver_queries_https = true;
++  EXPECT_EQ(ChooseProtocol("cdnjs.cloudflare.com", hint), "h3");
++  EXPECT_EQ(ChooseProtocol("unpkg.com", hint), "h3");
++  EXPECT_EQ(ChooseProtocol("cdn.jsdelivr.net", hint), "h2");
++  EXPECT_EQ(ChooseProtocol("ajax.googleapis.com", hint), "h2");
++  EXPECT_EQ(ChooseProtocol("cdn.datatables.net", hint), "h2");
++  // The host cache knows better than the records of the build.
++  hint.dns_advertises_h3 = false;
++  EXPECT_EQ(ChooseProtocol("cdnjs.cloudflare.com", hint), "h2");
++  hint.dns_advertises_h3 = true;
++  EXPECT_EQ(ChooseProtocol("cdn.jsdelivr.net", hint), "h3");
++  // A resolver that does not query HTTPS records.
++  hint.dns_advertises_h3.reset();
++  hint.resolver_queries_https = false;
++  EXPECT_EQ(ChooseProtocol("cdnjs.cloudflare.com", hint), "h2");
++  // QUIC disabled.
++  hint.quic_enabled = false;
++  hint.dns_advertises_h3 = true;
++  EXPECT_EQ(ChooseProtocol("cdnjs.cloudflare.com", hint), "h2");
++
++  EXPECT_EQ(ProtocolAfterRealResponse("h3", false, false), "h3");
++  EXPECT_EQ(ProtocolAfterRealResponse("h2", true, true), "h3");
++  EXPECT_EQ(ProtocolAfterRealResponse("h2", true, false), "h2");
++  EXPECT_EQ(ProtocolAfterRealResponse("h2", false, true), "h2");
++
++  EXPECT_TRUE(AltSvcAdvertisesH3("h3=\":443\"; ma=86400"));
++  EXPECT_TRUE(AltSvcAdvertisesH3("h2=\":443\", h3=\":443\"; ma=86400"));
++  EXPECT_FALSE(AltSvcAdvertisesH3("h3-29=\":443\"; ma=86400"));
++  EXPECT_FALSE(AltSvcAdvertisesH3("clear"));
++
++  EXPECT_TRUE(IsCdnHost("cdnjs.cloudflare.com"));
++  EXPECT_TRUE(IsCdnHost("cdn.jsdelivr.net"));
++  EXPECT_FALSE(IsCdnHost("www.example.com"));
++}
++
++// --- URLLoaderFactory -------------------------------------------------------
++
++// The network behind the proxy: counts the requests and keeps them pending.
++// (//services/network:test_support is not used: it pulls //net:test_support,
++// which does not build with the Cromite TLS patches.)
++class FakeNetwork : public network::mojom::URLLoaderFactory {
++ public:
++  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver)
++      override {
++    receivers_.Add(this, std::move(receiver));
++  }
++  void CreateLoaderAndStart(
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
++      override {
++    urls_.push_back(request.url);
++    pending_.push_back(std::move(client));
++  }
++  size_t total_requests() const { return urls_.size(); }
++
++  // Answers the pending requests with an empty body over `alpn`, with an
++  // Alt-Svc header if `alt_svc` is not empty.
++  void AnswerAll(std::string_view alpn, std::string_view alt_svc) {
++    for (auto& pending : pending_) {
++      mojo::Remote<network::mojom::URLLoaderClient> client(std::move(pending));
++      auto head = network::mojom::URLResponseHead::New();
++      net::HttpResponseHeaders::Builder builder(net::HttpVersion(1, 1),
++                                                "200 OK");
++      if (!alt_svc.empty()) {
++        builder.AddHeader("Alt-Svc", alt_svc);
++      }
++      head->headers = builder.Build();
++      head->alpn_negotiated_protocol = std::string(alpn);
++      mojo::ScopedDataPipeProducerHandle producer;
++      mojo::ScopedDataPipeConsumerHandle consumer;
++      CHECK_EQ(mojo::CreateDataPipe(1, producer, consumer), MOJO_RESULT_OK);
++      client->OnReceiveResponse(std::move(head), std::move(consumer),
++                                std::nullopt);
++      client->OnComplete(network::URLLoaderCompletionStatus(net::OK));
++    }
++    pending_.clear();
++  }
++
++ private:
++  mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
++  std::vector<GURL> urls_;
++  std::vector<mojo::PendingRemote<network::mojom::URLLoaderClient>> pending_;
++};
++
++// Records what the proxy answers.
++class FakeClient : public network::mojom::URLLoaderClient {
++ public:
++  mojo::PendingRemote<network::mojom::URLLoaderClient> CreateRemote() {
++    return receiver_.BindNewPipeAndPassRemote();
++  }
++  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr early_hints) override {
++  }
++  void OnReceiveResponse(
++      network::mojom::URLResponseHeadPtr head,
++      mojo::ScopedDataPipeConsumerHandle body,
++      std::optional<mojo_base::BigBuffer> cached_metadata) override {
++    head_ = std::move(head);
++    body_ = std::move(body);
++  }
++  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
++                         network::mojom::URLResponseHeadPtr head) override {}
++  void OnUploadProgress(int64_t current_position,
++                        int64_t total_size,
++                        OnUploadProgressCallback callback) override {
++    std::move(callback).Run();
++  }
++  void OnTransferSizeUpdated(int32_t transfer_size_diff) override {}
++  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    status_ = status;
++  }
++
++  bool has_received_response() const { return !!head_; }
++  const network::mojom::URLResponseHeadPtr& head() const { return head_; }
++  const std::optional<network::URLLoaderCompletionStatus>& status() const {
++    return status_;
++  }
++  std::string ReadBody() {
++    std::string body;
++    CHECK(mojo::BlockingCopyToString(std::move(body_), &body));
++    return body;
++  }
++
++ private:
++  mojo::Receiver<network::mojom::URLLoaderClient> receiver_{this};
++  network::mojom::URLResponseHeadPtr head_;
++  mojo::ScopedDataPipeConsumerHandle body_;
++  std::optional<network::URLLoaderCompletionStatus> status_;
++};
++
++net::NetworkIsolationKey Partition(std::string_view top_frame,
++                                   std::string_view frame) {
++  return net::NetworkIsolationKey(net::SchemefulSite(GURL(top_frame)),
++                                  net::SchemefulSite(GURL(frame)));
++}
++
++const net::NetworkIsolationKey& SiteA() {
++  static const base::NoDestructor<net::NetworkIsolationKey> key(
++      Partition("https://example.com", "https://example.com"));
++  return *key;
++}
++
++class LocalCdnURLLoaderFactoryTest : public testing::Test {
++ protected:
++  void CreateFactory(bool enabled,
++                     const net::NetworkIsolationKey& partition = SiteA()) {
++    mojo::PendingRemote<network::mojom::URLLoaderFactory> network;
++    network_.Clone(network.InitWithNewPipeAndPassReceiver());
++    factory_.reset();
++    LocalCdnURLLoaderFactory::Create(
++        factory_.BindNewPipeAndPassReceiver(), std::move(network),
++        base::BindRepeating([](bool value) { return value; }, enabled),
++        base::BindRepeating(&GetRaw), partition, memory_.GetWeakPtr(),
++        base::BindRepeating(&LocalCdnURLLoaderFactoryTest::GiveHint,
++                            base::Unretained(this)));
++  }
++
++  // What the factory learns of Chrome: `hint_`.
++  void GiveHint(const url::SchemeHostPort& origin,
++                const net::NetworkAnonymizationKey& anonymization_key,
++                base::OnceCallback<void(const ProtocolHint&)> callback) {
++    ++hints_given_;
++    std::move(callback).Run(hint_);
++  }
++
++  // Starts `request`, and returns once it is answered (the simulated network
++  // responses take at most a few seconds).
++  std::unique_ptr<FakeClient> Load(const network::ResourceRequest& request) {
++    auto client = std::make_unique<FakeClient>();
++    loader_.reset();
++    factory_->CreateLoaderAndStart(
++        loader_.BindNewPipeAndPassReceiver(), /*request_id=*/1, /*options=*/0,
++        request, client->CreateRemote(),
++        net::MutableNetworkTrafficAnnotationTag());
++    task_environment_.FastForwardBy(base::Seconds(30));
++    return client;
++  }
++
++  // Whether `client` got what a network response gives (bytes transferred,
++  // network accessed), as opposed to what a cached response gives.
++  static bool LooksLikeNetwork(const FakeClient& client) {
++    return client.status()->encoded_data_length.InBytes() > 0 &&
++           client.head()->network_accessed;
++  }
++
++  // The HTTP cache is split by partition, as Chrome makes it at startup
++  // (HttpCache::SplitCacheFeatureEnableByDefault()).
++  base::test::ScopedFeatureList split_cache_{
++      net::features::kSplitCacheByNetworkIsolationKey};
++  base::test::TaskEnvironment task_environment_{
++      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
++  LocalCdnPartitionMemory memory_;
++  // QUIC disabled by default: HTTP/2.
++  ProtocolHint hint_;
++  int hints_given_ = 0;
++  FakeNetwork network_;
++  mojo::Remote<network::mojom::URLLoaderFactory> factory_;
++  mojo::Remote<network::mojom::URLLoader> loader_;
++};
++
++TEST_F(LocalCdnURLLoaderFactoryTest, ServesTheLocalCopy) {
++  CreateFactory(/*enabled=*/true);
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  auto client = Load(ScriptRequest(entry.url));
++  ASSERT_TRUE(client->status());
++  EXPECT_EQ(client->status()->error_code, net::OK);
++  ASSERT_TRUE(client->has_received_response());
++  EXPECT_EQ(Sha256Hex(client->ReadBody()), entry.sha256_hex);
++  EXPECT_EQ(network_.total_requests(), 0u);
++}
++
++// The first time in a partition of the HTTP cache, the sizes are those of a
++// CDN response: the headers and the encoded body of the CDN transferred, the
++// size of the file decoded. Afterwards, those of a cached copy: nothing
++// transferred. The protocol is the one of the CDN (HTTP/2) both times.
++TEST_F(LocalCdnURLLoaderFactoryTest, FirstNetworkThenCacheInAPartition) {
++  CreateFactory(/*enabled=*/true);
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  auto first = Load(ScriptRequest(entry.url));
++  ASSERT_TRUE(first->status());
++  ASSERT_TRUE(first->has_received_response());
++  const std::string body = first->ReadBody();
++  EXPECT_TRUE(LooksLikeNetwork(*first));
++  // cdnjs compresses jQuery.
++  EXPECT_GT(entry.encoded_body_size, 0u);
++  EXPECT_LT(entry.encoded_body_size, body.size());
++  const int64_t header_bytes =
++      first->status()->encoded_data_length.InBytes() - entry.encoded_body_size;
++  EXPECT_GE(header_bytes, 450);
++  EXPECT_LE(header_bytes, 900);
++  EXPECT_EQ(first->status()->encoded_body_length.InBytes(),
++            static_cast<int64_t>(entry.encoded_body_size));
++  EXPECT_EQ(first->status()->decoded_body_length.InBytes(),
++            static_cast<int64_t>(body.size()));
++  EXPECT_EQ(first->head()->alpn_negotiated_protocol, "h2");
++  EXPECT_EQ(first->head()->headers->GetNormalizedHeader("Content-Encoding"),
++            "br");
++  EXPECT_FALSE(
++      first->head()->load_timing.connect_timing.connect_start.is_null());
++
++  auto second = Load(ScriptRequest(entry.url));
++  ASSERT_TRUE(second->status());
++  EXPECT_FALSE(LooksLikeNetwork(*second));
++  EXPECT_EQ(second->status()->encoded_data_length.InBytes(), 0);
++  EXPECT_EQ(second->status()->encoded_body_length.InBytes(),
++            static_cast<int64_t>(entry.encoded_body_size));
++  EXPECT_EQ(second->head()->alpn_negotiated_protocol, "h2");
++  // The cached copy keeps the date of the first response.
++  EXPECT_EQ(second->head()->headers->GetNormalizedHeader("Date"),
++            first->head()->headers->GetNormalizedHeader("Date"));
++  EXPECT_EQ(network_.total_requests(), 0u);
++}
++
++// The first response comes after a delay, as from the network; a cached one
++// comes at once.
++TEST_F(LocalCdnURLLoaderFactoryTest, FirstResponseIsDelayed) {
++  CreateFactory(/*enabled=*/true);
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  FakeClient client;
++  const base::TimeTicks start = base::TimeTicks::Now();
++  factory_->CreateLoaderAndStart(
++      loader_.BindNewPipeAndPassReceiver(), 1, 0, ScriptRequest(entry.url),
++      client.CreateRemote(), net::MutableNetworkTrafficAnnotationTag());
++  task_environment_.RunUntilIdle();
++  EXPECT_FALSE(client.has_received_response());
++  task_environment_.FastForwardBy(base::Seconds(30));
++  ASSERT_TRUE(client.status());
++  const base::TimeDelta delay = client.status()->completion_time - start;
++  // A new connection: DNS, TCP, TLS and a round trip, at least 8 ms each.
++  EXPECT_GE(delay, base::Milliseconds(20));
++  EXPECT_LE(delay, base::Seconds(5));
++  const net::LoadTimingInfo& timing = client.head()->load_timing;
++  EXPECT_LE(start, timing.connect_timing.connect_start);
++  EXPECT_LE(timing.connect_timing.connect_start,
++            timing.connect_timing.ssl_start);
++  EXPECT_LT(timing.connect_timing.ssl_start, timing.connect_timing.ssl_end);
++  EXPECT_LE(timing.connect_timing.ssl_end, timing.send_start);
++  EXPECT_LT(timing.send_end, timing.receive_headers_start);
++  EXPECT_LE(timing.receive_headers_end, client.status()->completion_time);
++
++  // Another file from the same CDN: the connection is reused, no DNS, TCP or
++  // TLS, but still a round trip.
++  const ManifestEntry* other = nullptr;
++  for (const ManifestEntry& candidate : GetManifest()) {
++    if (GURL(candidate.url).host() == GURL(entry.url).host() &&
++        candidate.url != entry.url && candidate.kind == entry.kind) {
++      other = &candidate;
++      break;
++    }
++  }
++  ASSERT_TRUE(other);
++  auto next = Load(ScriptRequest(other->url));
++  ASSERT_TRUE(next->status());
++  EXPECT_TRUE(LooksLikeNetwork(*next));
++  EXPECT_TRUE(next->head()->load_timing.socket_reused);
++  EXPECT_TRUE(
++      next->head()->load_timing.connect_timing.connect_start.is_null());
++  EXPECT_GT(next->head()->load_timing.receive_headers_start,
++            next->head()->load_timing.send_end);
++}
++
++// Two top-level sites have their own partition of the HTTP cache.
++TEST_F(LocalCdnURLLoaderFactoryTest, TwoSitesHaveTheirOwnPartition) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  CreateFactory(/*enabled=*/true, SiteA());
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.org", "https://example.org"));
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++
++  // Site A still has its copy.
++  CreateFactory(/*enabled=*/true, SiteA());
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++}
++
++// A third-party iframe has its own partition (top-frame site and frame site),
++// distinct from its top-level page and from the same site at top level.
++TEST_F(LocalCdnURLLoaderFactoryTest, ThirdPartyIframeHasItsOwnPartition) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  CreateFactory(/*enabled=*/true, SiteA());
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++
++  // example.org framed by example.com.
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.com", "https://example.org"));
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++
++  // example.org at top level.
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.org", "https://example.org"));
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++
++  // A same-site iframe (another origin of example.com) shares the partition of
++  // its top-level page.
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.com", "https://www.example.com"));
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++}
++
++// The HTTP cache does not keep responses for a transient partition (opaque
++// origins): each response looks like a network one.
++TEST_F(LocalCdnURLLoaderFactoryTest, TransientPartitionIsNeverCached) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  CreateFactory(/*enabled=*/true,
++                net::NetworkIsolationKey::CreateTransientForTesting());
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_EQ(memory_.size(), 0u);
++}
++
++// Clearing the HTTP cache clears the memory of the local copies.
++TEST_F(LocalCdnURLLoaderFactoryTest, ClearingTheCacheForgetsTheCopies) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  CreateFactory(/*enabled=*/true);
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_FALSE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  EXPECT_EQ(memory_.size(), 1u);
++
++  // A time range that does not include the last use keeps it.
++  memory_.ClearBetween(base::Time::Now() - base::Days(2),
++                       base::Time::Now() - base::Days(1));
++  EXPECT_EQ(memory_.size(), 1u);
++  memory_.ClearBetween(base::Time::Now() - base::Hours(1), base::Time::Max());
++  EXPECT_EQ(memory_.size(), 0u);
++  auto after = Load(ScriptRequest(entry.url));
++  EXPECT_TRUE(LooksLikeNetwork(*after));
++  // The connections are closed as well.
++  EXPECT_FALSE(after->head()->load_timing.socket_reused);
++
++  memory_.Clear();
++  EXPECT_EQ(memory_.size(), 0u);
++}
++
++// A reload that bypasses the cache goes "to the network" again; one that
++// revalidates gets a 304 (headers only) and the cached copy.
++TEST_F(LocalCdnURLLoaderFactoryTest, BypassingOrRevalidatingTheCache) {
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  CreateFactory(/*enabled=*/true);
++  EXPECT_TRUE(LooksLikeNetwork(*Load(ScriptRequest(entry.url))));
++  network::ResourceRequest request = ScriptRequest(entry.url);
++  request.load_flags = net::LOAD_BYPASS_CACHE;
++  auto bypass = Load(request);
++  EXPECT_TRUE(LooksLikeNetwork(*bypass));
++  EXPECT_FALSE(bypass->head()->is_validated);
++
++  request.load_flags = net::LOAD_VALIDATE_CACHE;
++  auto validated = Load(request);
++  ASSERT_TRUE(validated->status());
++  EXPECT_TRUE(validated->head()->network_accessed);
++  EXPECT_TRUE(validated->head()->is_validated);
++  EXPECT_GT(validated->status()->encoded_data_length.InBytes(), 0);
++  EXPECT_LT(validated->status()->encoded_data_length.InBytes(),
++            static_cast<int64_t>(entry.encoded_body_size));
++  EXPECT_EQ(Sha256Hex(validated->ReadBody()), entry.sha256_hex);
++
++  // Only from the cache, when the copy is not in it: the network service
++  // answers (here, the fake network).
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.net", "https://example.net"));
++  request.load_flags = net::LOAD_ONLY_FROM_CACHE;
++  Load(request);
++  EXPECT_EQ(network_.total_requests(), 1u);
++}
++
++// A script of `host` served locally to ScriptRequest(), other than `other`.
++const ManifestEntry* LocalScriptOn(std::string_view host,
++                                   const ManifestEntry* other = nullptr) {
++  for (const ManifestEntry& entry : GetManifest()) {
++    if (GURL(entry.url).host() == host && &entry != other &&
++        FindEntryForRequest(ScriptRequest(entry.url)) == &entry) {
++      return &entry;
++    }
++  }
++  return nullptr;
++}
++
++// The copies of a host announce the protocol that Chrome would use, the same
++// for all of them in a pool of connections; a real response from the host
++// (with an Alt-Svc for h3) changes it for the next copies, as it changes what
++// Chrome knows; a cached copy keeps the protocol of its first response.
++TEST_F(LocalCdnURLLoaderFactoryTest, ProtocolFollowsWhatChromeKnows) {
++  hint_.quic_enabled = true;
++  hint_.resolver_queries_https = true;
++  CreateFactory(/*enabled=*/true);
++  const ManifestEntry& jquery = JQueryOnCdnjs();
++  auto first = Load(ScriptRequest(jquery.url));
++  ASSERT_TRUE(first->status());
++  EXPECT_EQ(first->head()->alpn_negotiated_protocol, "h3");
++  // QUIC: transport and TLS in one round trip.
++  const net::LoadTimingInfo::ConnectTiming& connect =
++      first->head()->load_timing.connect_timing;
++  EXPECT_EQ(connect.ssl_start, connect.connect_start);
++  EXPECT_EQ(connect.ssl_end, connect.connect_end);
++  EXPECT_EQ(Load(ScriptRequest(jquery.url))->head()->alpn_negotiated_protocol,
++            "h3");
++  const ManifestEntry* other = LocalScriptOn("cdnjs.cloudflare.com", &jquery);
++  ASSERT_TRUE(other);
++  EXPECT_EQ(Load(ScriptRequest(other->url))->head()->alpn_negotiated_protocol,
++            "h3");
++  // Chosen once for the host and the pool of connections.
++  EXPECT_EQ(hints_given_, 1);
++
++  const ManifestEntry* jsdelivr = LocalScriptOn("cdn.jsdelivr.net");
++  ASSERT_TRUE(jsdelivr);
++  EXPECT_EQ(
++      Load(ScriptRequest(jsdelivr->url))->head()->alpn_negotiated_protocol,
++      "h2");
++  // A real response from jsDelivr, over HTTP/2 with an Alt-Svc for h3.
++  Load(ScriptRequest("https://cdn.jsdelivr.net/npm/not-a-library@0.0.1/x.js"));
++  EXPECT_EQ(network_.total_requests(), 1u);
++  network_.AnswerAll("h2", "h3=\":443\"; ma=86400");
++  task_environment_.RunUntilIdle();
++  const ManifestEntry* jsdelivr2 = LocalScriptOn("cdn.jsdelivr.net", jsdelivr);
++  ASSERT_TRUE(jsdelivr2);
++  EXPECT_EQ(
++      Load(ScriptRequest(jsdelivr2->url))->head()->alpn_negotiated_protocol,
++      "h3");
++  // The cached copy keeps the protocol of its first response.
++  EXPECT_EQ(
++      Load(ScriptRequest(jsdelivr->url))->head()->alpn_negotiated_protocol,
++      "h2");
++
++  // QUIC disabled, in another partition: HTTP/2.
++  hint_.quic_enabled = false;
++  CreateFactory(/*enabled=*/true,
++                Partition("https://example.org", "https://example.org"));
++  EXPECT_EQ(Load(ScriptRequest(jquery.url))->head()->alpn_negotiated_protocol,
++            "h2");
++
++  // Clearing the cache clears what Chrome knows of the protocols.
++  memory_.Clear();
++  hint_.quic_enabled = true;
++  CreateFactory(/*enabled=*/true);
++  EXPECT_EQ(
++      Load(ScriptRequest(jsdelivr2->url))->head()->alpn_negotiated_protocol,
++      "h2");
++}
++
++TEST_F(LocalCdnURLLoaderFactoryTest, SriMismatchGoesToTheNetwork) {
++  CreateFactory(/*enabled=*/true);
++  network::ResourceRequest request = ScriptRequest(JQueryOnCdnjs().url);
++  request.fetch_integrity = Integrity(
++      "sha384", crypto::hash::HashKind::kSha384, "not the right file");
++  auto client = Load(request);
++  EXPECT_EQ(network_.total_requests(), 1u);
++  EXPECT_FALSE(client->has_received_response());
++  EXPECT_EQ(memory_.size(), 0u);
++}
++
++TEST_F(LocalCdnURLLoaderFactoryTest, SriMatchIsServedLocally) {
++  CreateFactory(/*enabled=*/true);
++  const ManifestEntry& entry = JQueryOnCdnjs();
++  std::optional<std::string> body =
++      PrepareBody(GetRaw(entry.resource_id), entry.sha256_hex, "");
++  ASSERT_TRUE(body);
++  network::ResourceRequest request = ScriptRequest(entry.url);
++  request.fetch_integrity =
++      Integrity("sha512", crypto::hash::HashKind::kSha512, *body);
++  auto client = Load(request);
++  ASSERT_TRUE(client->status());
++  EXPECT_EQ(client->status()->error_code, net::OK);
++  EXPECT_EQ(network_.total_requests(), 0u);
++}
++
++TEST_F(LocalCdnURLLoaderFactoryTest, DisabledOrUnknownGoesToTheNetwork) {
++  CreateFactory(/*enabled=*/false);
++  Load(ScriptRequest(JQueryOnCdnjs().url));
++  EXPECT_EQ(network_.total_requests(), 1u);
++
++  CreateFactory(/*enabled=*/true);
++  Load(ScriptRequest("https://www.example.com/jquery.min.js"));
++  EXPECT_EQ(network_.total_requests(), 2u);
++}
++
++// --- Properties (FuzzTest) --------------------------------------------------
++
++std::vector<std::string> ManifestUrls() {
++  std::vector<std::string> urls;
++  for (const ManifestEntry& entry : GetManifest()) {
++    urls.emplace_back(entry.url);
++  }
++  return urls;
++}
++
++// A URL that is not exactly (after canonicalization) a URL of the manifest is
++// never served locally.
++void UnknownUrlIsNeverServed(const std::string& url_string,
++                             int destination,
++                             int mode,
++                             int credentials,
++                             const std::string& initiator) {
++  network::ResourceRequest request;
++  request.url = GURL(url_string);
++  request.method = "GET";
++  request.destination = static_cast<RequestDestination>(destination);
++  request.mode = static_cast<RequestMode>(mode);
++  request.credentials_mode = static_cast<CredentialsMode>(credentials);
++  request.request_initiator = url::Origin::Create(GURL(initiator));
++  const ManifestEntry* entry = FindEntryForRequest(request);
++  if (!entry) {
++    return;
++  }
++  const std::optional<std::string> key = GetLookupKey(request.url);
++  ASSERT_TRUE(key);
++  EXPECT_EQ(*key, entry->url);
++  EXPECT_EQ(request.destination, DestinationFor(entry->kind));
++}
++FUZZ_TEST(LocalCdnPropertyTest, UnknownUrlIsNeverServed)
++    .WithDomains(
++        fuzztest::OneOf(fuzztest::ElementOf(ManifestUrls()),
++                        fuzztest::Arbitrary<std::string>()),
++        fuzztest::InRange<int>(
++            0, static_cast<int>(RequestDestination::kMaxValue)),
++        fuzztest::InRange<int>(0, static_cast<int>(RequestMode::kMaxValue)),
++        fuzztest::InRange<int>(0,
++                               static_cast<int>(CredentialsMode::kMaxValue)),
++        fuzztest::ElementOf<std::string>({"https://www.example.com",
++                                          "https://cdnjs.cloudflare.com",
++                                          "null", "http://localhost:8000"}));
++
++// A mutated manifest URL matches only if it canonicalizes to that URL.
++void MutatedManifestUrlMatchesOnlyItsCanonicalForm(size_t index,
++                                                   size_t position,
++                                                   const std::string& insert) {
++  std::string url(GetManifest()[index % GetManifest().size()].url);
++  url.insert(position % (url.size() + 1), insert);
++  const ManifestEntry* entry = FindManifestEntry(GURL(url));
++  if (entry) {
++    EXPECT_EQ(GetLookupKey(GURL(url)), std::string(entry->url));
++  }
++}
++FUZZ_TEST(LocalCdnPropertyTest, MutatedManifestUrlMatchesOnlyItsCanonicalForm);
++
++// The body that would be served always has the SHA-256 of the manifest and
++// satisfies the integrity metadata of the request.
++void ServedResourceHasTheManifestSha256(size_t index,
++                                        const std::string& integrity) {
++  const ManifestEntry& entry = GetManifest()[index % GetManifest().size()];
++  std::optional<std::string> body =
++      PrepareBody(GetRaw(entry.resource_id), entry.sha256_hex, integrity);
++  if (!body) {
++    return;
++  }
++  EXPECT_EQ(Sha256Hex(*body), entry.sha256_hex);
++  const IntegrityResult result = CheckIntegrity(integrity, *body);
++  EXPECT_TRUE(result == IntegrityResult::kNoIntegrity ||
++              result == IntegrityResult::kMatch);
++}
++FUZZ_TEST(LocalCdnPropertyTest, ServedResourceHasTheManifestSha256)
++    .WithDomains(fuzztest::Arbitrary<size_t>(),
++                 fuzztest::OneOf(fuzztest::Arbitrary<std::string>(),
++                                 fuzztest::ElementOf<std::string>(
++                                     {"", "sha256-", "sha384-AAAA",
++                                      "ed25519-AAAA", "md5-AAAA"})));
++
++// Whatever the bytes, PrepareBody() never returns a body whose SHA-256 is not
++// the expected one.
++void PrepareBodyNeverServesOtherBytes(const std::string& raw,
++                                      bool use_real_sha) {
++  const std::string expected =
++      use_real_sha ? Sha256Hex(raw) : std::string(64, 'a');
++  std::optional<std::string> body = PrepareBody(raw, expected, "");
++  if (body) {
++    EXPECT_EQ(Sha256Hex(*body), expected);
++  }
++}
++FUZZ_TEST(LocalCdnPropertyTest, PrepareBodyNeverServesOtherBytes);
++
++// The integrity of the body itself always matches.
++void OwnDigestAlwaysMatches(const std::string& body,
++                            int algorithm,
++                            const std::string& noise) {
++  using crypto::hash::HashKind;
++  constexpr std::array<std::pair<std::string_view, HashKind>, 3> kAlgorithms =
++      {{{"sha256", HashKind::kSha256},
++        {"sha384", HashKind::kSha384},
++        {"sha512", HashKind::kSha512}}};
++  const auto& [prefix, kind] = kAlgorithms[algorithm % 3];
++  // `noise` is a weaker or unknown token, which does not change the result.
++  const std::string integrity =
++      "md5-" + noise + " " + Integrity(prefix, kind, body);
++  EXPECT_EQ(CheckIntegrity(integrity, body), IntegrityResult::kMatch);
++}
++FUZZ_TEST(LocalCdnPropertyTest, OwnDigestAlwaysMatches)
++    .WithDomains(fuzztest::Arbitrary<std::string>(),
++                 fuzztest::InRange<int>(0, 2),
++                 fuzztest::StringOf(fuzztest::AlphaNumericChar()));
++
++}  // namespace
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_url_fuzzer.cc b/components/localcdn/localcdn_url_fuzzer.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_url_fuzzer.cc
+@@ -0,0 +1,93 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++// Fuzzes the matching of CDN URLs and requests, and the integrity check:
++// whatever the input, a request is only served locally for the exact URL of
++// a manifest entry, and nothing crashes.
++
++#include <fuzzer/FuzzedDataProvider.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#include <string>
++
++#include "base/check.h"
++#include "base/check_op.h"
++#include "base/containers/span.h"
++#include "components/localcdn/localcdn_integrity.h"
++#include "components/localcdn/localcdn_manifest.h"
++#include "components/localcdn/localcdn_policy.h"
++#include "net/http/http_request_headers.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/mojom/fetch_api.mojom-shared.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
++  FuzzedDataProvider provider(data, size);
++  const auto manifest = localcdn::GetManifest();
++
++  // Half of the inputs start from a manifest URL, so that the fuzzer
++  // explores the URLs that are close to a match.
++  std::string url_string;
++  if (provider.ConsumeBool() && !manifest.empty()) {
++    url_string = std::string(
++        manifest[provider.ConsumeIntegralInRange<size_t>(0, manifest.size() - 1)]
++            .url);
++    url_string.insert(
++        provider.ConsumeIntegralInRange<size_t>(0, url_string.size()),
++        provider.ConsumeRandomLengthString(16));
++  } else {
++    url_string = provider.ConsumeRandomLengthString(512);
++  }
++  const GURL url(url_string);
++
++  const localcdn::ManifestEntry* entry = localcdn::FindManifestEntry(url);
++  if (entry) {
++    // Only the exact canonical URL of an entry matches.
++    const std::optional<std::string> key = localcdn::GetLookupKey(url);
++    CHECK(key);
++    CHECK_EQ(*key, entry->url);
++    CHECK(url.SchemeIs("https"));
++  }
++
++  network::ResourceRequest request;
++  request.url = url;
++  request.method = provider.ConsumeBool() ? "GET" : provider.ConsumeRandomLengthString(8);
++  request.destination = static_cast<network::mojom::RequestDestination>(
++      provider.ConsumeIntegralInRange<int>(
++          0, static_cast<int>(network::mojom::RequestDestination::kMaxValue)));
++  request.mode = static_cast<network::mojom::RequestMode>(
++      provider.ConsumeIntegralInRange<int>(
++          0, static_cast<int>(network::mojom::RequestMode::kMaxValue)));
++  request.credentials_mode = static_cast<network::mojom::CredentialsMode>(
++      provider.ConsumeIntegralInRange<int>(
++          0, static_cast<int>(network::mojom::CredentialsMode::kMaxValue)));
++  if (provider.ConsumeBool()) {
++    request.request_initiator =
++        url::Origin::Create(GURL(provider.ConsumeRandomLengthString(64)));
++  }
++  if (provider.ConsumeBool()) {
++    request.headers.SetHeader(net::HttpRequestHeaders::kRange, "bytes=0-1");
++  }
++  request.fetch_integrity = provider.ConsumeRandomLengthString(256);
++
++  const localcdn::ManifestEntry* served =
++      localcdn::FindEntryForRequest(request);
++  if (served) {
++    CHECK_EQ(served, entry);
++    CHECK_EQ(request.method, "GET");
++    CHECK(!request.headers.HasHeader(net::HttpRequestHeaders::kRange));
++    CHECK(request.request_initiator);
++    CHECK(!request.request_initiator->IsSameOriginWith(url));
++    CHECK(request.mode == network::mojom::RequestMode::kNoCors ||
++          (request.mode == network::mojom::RequestMode::kCors &&
++           request.credentials_mode !=
++               network::mojom::CredentialsMode::kInclude));
++  }
++
++  // The integrity parser accepts anything.
++  const std::string body = provider.ConsumeRemainingBytesAsString();
++  localcdn::CheckIntegrity(request.fetch_integrity, body);
++  return 0;
++}
+diff --git a/components/localcdn/localcdn_url_loader_factory.cc b/components/localcdn/localcdn_url_loader_factory.cc
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_url_loader_factory.cc
+@@ -0,0 +1,634 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "components/localcdn/localcdn_url_loader_factory.h"
++
++#include <algorithm>
++#include <cmath>
++#include <memory>
++#include <numbers>
++#include <utility>
++
++#include "base/byte_size.h"
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/memory/raw_ptr.h"
++#include "base/numerics/safe_conversions.h"
++#include "base/rand_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "components/localcdn/localcdn_manifest.h"
++#include "components/localcdn/localcdn_partition_memory.h"
++#include "components/localcdn/localcdn_policy.h"
++#include "mojo/public/cpp/base/big_buffer.h"
++#include "mojo/public/cpp/bindings/self_owned_receiver.h"
++#include "mojo/public/cpp/system/data_pipe.h"
++#include "net/base/load_flags.h"
++#include "net/base/net_errors.h"
++#include "net/url_request/redirect_info.h"
++#include "net/http/http_cache.h"
++#include "net/http/http_response_headers.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/url_loader_completion_status.h"
++#include "services/network/public/mojom/early_hints.mojom.h"
++#include "services/network/public/mojom/url_loader.mojom.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "ui/base/resource/resource_bundle.h"
++#include "url/scheme_host_port.h"
++#include "url/url_constants.h"
++
++namespace localcdn {
++
++namespace {
++
++// The URLLoader of a local response: the response is complete when it is
++// created, so there is nothing to follow or to reprioritize. It stays bound
++// until the client closes its end.
++class CompletedURLLoader : public network::mojom::URLLoader {
++ public:
++  CompletedURLLoader() = default;
++  CompletedURLLoader(const CompletedURLLoader&) = delete;
++  CompletedURLLoader& operator=(const CompletedURLLoader&) = delete;
++  ~CompletedURLLoader() override = default;
++
++  // network::mojom::URLLoader:
++  void FollowRedirect(
++      network::HttpRequestHeadersUpdateParams headers_update_params,
++      const std::optional<GURL>& new_url) override {}
++  void SetPriority(net::RequestPriority priority,
++                   int32_t intra_priority_value) override {}
++};
++
++// Passes a response of a CDN host to the client, after noting its protocol
++// and whether it advertises HTTP/3 with Alt-Svc.
++class ObservingClient : public network::mojom::URLLoaderClient {
++ public:
++  using Callback =
++      base::OnceCallback<void(std::string_view alpn, bool alt_svc_h3)>;
++
++  ObservingClient(mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++                  Callback callback)
++      : client_(std::move(client)), callback_(std::move(callback)) {}
++  ObservingClient(const ObservingClient&) = delete;
++  ObservingClient& operator=(const ObservingClient&) = delete;
++  ~ObservingClient() override = default;
++
++  // network::mojom::URLLoaderClient:
++  void OnReceiveEarlyHints(network::mojom::EarlyHintsPtr early_hints) override {
++    client_->OnReceiveEarlyHints(std::move(early_hints));
++  }
++  void OnReceiveResponse(
++      network::mojom::URLResponseHeadPtr head,
++      mojo::ScopedDataPipeConsumerHandle body,
++      std::optional<mojo_base::BigBuffer> cached_metadata) override {
++    if (callback_ && head) {
++      const bool alt_svc_h3 =
++          head->headers &&
++          AltSvcAdvertisesH3(
++              head->headers->GetNormalizedHeader("Alt-Svc").value_or(""));
++      std::move(callback_).Run(head->alpn_negotiated_protocol, alt_svc_h3);
++    }
++    client_->OnReceiveResponse(std::move(head), std::move(body),
++                               std::move(cached_metadata));
++  }
++  void OnReceiveRedirect(const net::RedirectInfo& redirect_info,
++                         network::mojom::URLResponseHeadPtr head) override {
++    client_->OnReceiveRedirect(redirect_info, std::move(head));
++  }
++  void OnUploadProgress(int64_t current_position,
++                        int64_t total_size,
++                        OnUploadProgressCallback callback) override {
++    client_->OnUploadProgress(current_position, total_size,
++                              std::move(callback));
++  }
++  void OnTransferSizeUpdated(int32_t transfer_size_diff) override {
++    client_->OnTransferSizeUpdated(transfer_size_diff);
++  }
++  void OnComplete(const network::URLLoaderCompletionStatus& status) override {
++    client_->OnComplete(status);
++  }
++
++ private:
++  mojo::Remote<network::mojom::URLLoaderClient> client_;
++  Callback callback_;
++};
++
++void NoteRealResponse(base::WeakPtr<LocalCdnPartitionMemory> memory,
++                      const std::string& connection_key,
++                      std::string_view alpn,
++                      bool alt_svc_h3) {
++  if (memory) {
++    memory->NoteRealResponse(connection_key, alpn, alt_svc_h3);
++  }
++}
++
++// A duration drawn from a log-normal distribution of median `median` and shape
++// `sigma`, clamped to [low, high]: network latencies have this shape.
++base::TimeDelta RandomLatency(base::TimeDelta median,
++                              double sigma,
++                              base::TimeDelta low,
++                              base::TimeDelta high) {
++  // Box-Muller transform of two uniform samples.
++  const double u1 = std::max(base::RandDouble(), 1e-12);
++  const double u2 = base::RandDouble();
++  const double normal = std::sqrt(-2.0 * std::log(u1)) *
++                        std::cos(2.0 * std::numbers::pi * u2);
++  return std::clamp(median * std::exp(sigma * normal), low, high);
++}
++
++// A fraction of `d` between `low` and `high`.
++base::TimeDelta RandomShare(base::TimeDelta d, double low, double high) {
++  return d * (low + (high - low) * base::RandDouble());
++}
++
++base::TimeDelta RandomBetween(base::TimeDelta low, base::TimeDelta high) {
++  return low + (high - low) * base::RandDouble();
++}
++
++}  // namespace
++
++struct LocalCdnURLLoaderFactory::PendingRequest {
++  mojo::PendingReceiver<network::mojom::URLLoader> loader;
++  int32_t request_id;
++  uint32_t options;
++  network::ResourceRequest request;
++  mojo::PendingRemote<network::mojom::URLLoaderClient> client;
++  net::MutableNetworkTrafficAnnotationTag traffic_annotation;
++  raw_ptr<const ManifestEntry> entry;
++  // When the request arrived.
++  base::TimeTicks start = base::TimeTicks::Now();
++  base::Time start_time = base::Time::Now();
++};
++
++// static
++void LocalCdnURLLoaderFactory::Create(
++    mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++    mojo::PendingRemote<network::mojom::URLLoaderFactory> target_factory,
++    IsEnabledCallback is_enabled,
++    ResourceGetter resource_getter,
++    const net::NetworkIsolationKey& network_isolation_key,
++    base::WeakPtr<LocalCdnPartitionMemory> partition_memory,
++    ProtocolHintGetter protocol_hint_getter) {
++  // Owns itself, see OnDisconnect().
++  new LocalCdnURLLoaderFactory(
++      std::move(receiver), std::move(target_factory), std::move(is_enabled),
++      std::move(resource_getter), network_isolation_key,
++      std::move(partition_memory), std::move(protocol_hint_getter));
++}
++
++// static
++std::string_view LocalCdnURLLoaderFactory::GetResourceFromBundle(
++    int resource_id) {
++  if (!ui::ResourceBundle::HasSharedInstance()) {
++    return {};
++  }
++  return ui::ResourceBundle::GetSharedInstance().GetRawDataResource(
++      resource_id);
++}
++
++LocalCdnURLLoaderFactory::LocalCdnURLLoaderFactory(
++    mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++    mojo::PendingRemote<network::mojom::URLLoaderFactory> target_factory,
++    IsEnabledCallback is_enabled,
++    ResourceGetter resource_getter,
++    const net::NetworkIsolationKey& network_isolation_key,
++    base::WeakPtr<LocalCdnPartitionMemory> partition_memory,
++    ProtocolHintGetter protocol_hint_getter)
++    : is_enabled_(std::move(is_enabled)),
++      resource_getter_(std::move(resource_getter)),
++      network_isolation_key_(network_isolation_key),
++      partition_memory_(std::move(partition_memory)),
++      protocol_hint_getter_(std::move(protocol_hint_getter)) {
++  receivers_.Add(this, std::move(receiver));
++  receivers_.set_disconnect_handler(base::BindRepeating(
++      &LocalCdnURLLoaderFactory::OnDisconnect, base::Unretained(this)));
++  target_factory_.Bind(std::move(target_factory));
++  target_factory_.set_disconnect_handler(base::BindOnce(
++      &LocalCdnURLLoaderFactory::OnDisconnect, base::Unretained(this)));
++}
++
++LocalCdnURLLoaderFactory::~LocalCdnURLLoaderFactory() = default;
++
++const net::NetworkIsolationKey&
++LocalCdnURLLoaderFactory::GetNetworkIsolationKey(
++    const network::ResourceRequest& request) const {
++  // Trusted requests carry their own partition; the others use the one of
++  // the factory, as the network service does.
++  if (request.trusted_params &&
++      !request.trusted_params->isolation_info.IsEmpty()) {
++    return request.trusted_params->isolation_info.network_isolation_key();
++  }
++  return network_isolation_key_;
++}
++
++std::optional<std::string> LocalCdnURLLoaderFactory::GetHttpCacheKey(
++    const network::ResourceRequest& request) const {
++  const net::NetworkIsolationKey& key = GetNetworkIsolationKey(request);
++  // An empty or opaque key is transient: the HTTP cache keeps nothing for it
++  // (NetworkIsolationKey::IsTransient(), HttpCache::GenerateCacheKey()).
++  if (key.IsTransient()) {
++    return std::nullopt;
++  }
++  // The network service does not save cookies unless the credentials mode is
++  // include; the HTTP cache may split on it (SplitCacheByIncludeCredentials).
++  int load_flags = request.load_flags;
++  if (request.credentials_mode != network::mojom::CredentialsMode::kInclude) {
++    load_flags |= net::LOAD_DO_NOT_SAVE_COOKIES;
++  }
++  // The key of net::HttpCache itself, so that the partitions are those of the
++  // HTTP cache (none for a transient key: nullopt).
++  return net::HttpCache::GenerateCacheKey(
++      request.url, load_flags, key, /*upload_data_identifier=*/std::nullopt,
++      /*is_subframe_document_resource=*/false,
++      /*is_mainframe_navigation=*/false, /*is_shared_resource=*/false,
++      /*initiator=*/std::nullopt);
++}
++
++std::string LocalCdnURLLoaderFactory::GetConnectionKey(
++    const network::ResourceRequest& request) const {
++  // Connections and alternative services are keyed by network anonymization
++  // key (top-frame site and whether the frame is cross-site; a transient key
++  // has its own).
++  return net::NetworkAnonymizationKey::CreateFromNetworkIsolationKey(
++             GetNetworkIsolationKey(request))
++             .ToDebugString() +
++         " " + url::SchemeHostPort(request.url).Serialize();
++}
++
++mojo::PendingRemote<network::mojom::URLLoaderClient>
++LocalCdnURLLoaderFactory::MaybeObserve(
++    const network::ResourceRequest& request,
++    mojo::PendingRemote<network::mojom::URLLoaderClient> client) {
++  if (!partition_memory_ || !request.url.SchemeIs(url::kHttpsScheme) ||
++      !IsCdnHost(request.url.host())) {
++    return client;
++  }
++  mojo::PendingRemote<network::mojom::URLLoaderClient> observer;
++  mojo::MakeSelfOwnedReceiver(
++      std::make_unique<ObservingClient>(
++          std::move(client),
++          base::BindOnce(&NoteRealResponse, partition_memory_,
++                         GetConnectionKey(request))),
++      observer.InitWithNewPipeAndPassReceiver());
++  return observer;
++}
++
++LocalCdnURLLoaderFactory::ResponseTiming
++LocalCdnURLLoaderFactory::SimulateNetworkResponse(
++    const PendingRequest& pending,
++    LocalCdnPartitionMemory* memory,
++    const std::string& protocol,
++    size_t body_size) {
++  // The events of a request to the CDN: DNS lookup, TCP and TLS connection
++  // when no connection is open, request, first byte after about one round
++  // trip, then the body at a plausible bandwidth. Random, so that the timings
++  // do not repeat.
++  ResponseTiming timing;
++  timing.from_cache = false;
++  timing.protocol = protocol;
++  net::LoadTimingInfo& load_timing = timing.load_timing;
++  load_timing.request_start = pending.start;
++  load_timing.request_start_time = pending.start_time;
++  const base::TimeDelta rtt =
++      RandomLatency(base::Milliseconds(40), 0.5, base::Milliseconds(8),
++                    base::Milliseconds(400));
++  const std::string connection_key = GetConnectionKey(pending.request);
++  base::TimeTicks t = pending.start + RandomBetween(base::Microseconds(100),
++                                                    base::Milliseconds(2));
++  const bool new_connection =
++      !memory || !memory->HasOpenConnection(connection_key, pending.start);
++  load_timing.socket_reused = !new_connection;
++  if (new_connection) {
++    net::LoadTimingInfo::ConnectTiming& connect = load_timing.connect_timing;
++    connect.domain_lookup_start = t;
++    // The host is often in the DNS cache already.
++    if (base::RandDouble() >= 0.3) {
++      t += RandomShare(rtt, 0.2, 1.0);
++    }
++    connect.domain_lookup_end = t;
++    connect.connect_start = t;
++    if (protocol == "h3") {
++      // QUIC: transport and TLS in one round trip.
++      connect.ssl_start = t;
++      t += RandomShare(rtt, 0.9, 1.4);
++    } else {
++      // TCP, then TLS 1.3.
++      t += RandomShare(rtt, 0.9, 1.3);
++      connect.ssl_start = t;
++      t += RandomShare(rtt, 0.9, 1.5);
++    }
++    connect.ssl_end = t;
++    connect.connect_end = t;
++  }
++  load_timing.send_start = t;
++  t += RandomBetween(base::Microseconds(20), base::Microseconds(300));
++  load_timing.send_end = t;
++  t += RandomShare(rtt, 1.0, 1.6) +
++       RandomBetween(base::Milliseconds(1), base::Milliseconds(15));
++  load_timing.receive_headers_start = t;
++  load_timing.receive_non_informational_headers_start = t;
++  t += RandomBetween(base::Microseconds(50), base::Milliseconds(1));
++  load_timing.receive_headers_end = t;
++  // Between 1.5 and 12 MB/s.
++  const double bytes_per_second = 1.5e6 + 10.5e6 * base::RandDouble();
++  t += base::Seconds(body_size / bytes_per_second);
++  timing.completion = t;
++  timing.header_bytes = base::RandIntInclusive(450, 900);
++  if (memory) {
++    memory->UseConnection(connection_key, t);
++  }
++  return timing;
++}
++
++void LocalCdnURLLoaderFactory::CreateLoaderAndStart(
++    mojo::PendingReceiver<network::mojom::URLLoader> loader,
++    int32_t request_id,
++    uint32_t options,
++    const network::ResourceRequest& request,
++    mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++    const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  const ManifestEntry* entry =
++      is_enabled_.Run() ? FindEntryForRequest(request) : nullptr;
++  std::string_view raw =
++      entry ? resource_getter_.Run(entry->resource_id) : std::string_view();
++  // At most kMaxPreparing local responses being prepared at once: beyond
++  // that, a page that requests many CDN files in a loop gets them from the
++  // network instead of making the browser decompress and hash them all.
++  if (!entry || raw.empty() || preparing_ >= kMaxPreparing) {
++    target_factory_->CreateLoaderAndStart(
++        std::move(loader), request_id, options, request,
++        MaybeObserve(request, std::move(client)), traffic_annotation);
++    return;
++  }
++
++  // Decompressing and hashing take some time for the largest files: do it out
++  // of the UI thread. `raw` points into the memory-mapped data pack, which
++  // stays mapped until the process exits; the manifest strings are static.
++  auto prepare_body = base::BindOnce(&PrepareBody, raw, entry->sha256_hex,
++                                     request.fetch_integrity);
++  auto pending = std::make_unique<PendingRequest>(
++      std::move(loader), request_id, options, request, std::move(client),
++      traffic_annotation, entry);
++  ++preparing_;
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE,
++      {base::TaskPriority::USER_VISIBLE, base::MayBlock(),
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      std::move(prepare_body),
++      base::BindOnce(&LocalCdnURLLoaderFactory::OnBodyReady,
++                     weak_factory_.GetWeakPtr(), std::move(pending)));
++}
++
++void LocalCdnURLLoaderFactory::OnBodyReady(
++    std::unique_ptr<PendingRequest> pending,
++    std::optional<std::string> body) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  DCHECK_GT(preparing_, 0u);
++  --preparing_;
++  if (!body) {
++    // Integrity metadata that the copy does not match, or a damaged copy:
++    // the CDN answers.
++    VLOG(1) << "[LocalCDN] network: " << pending->request.url;
++    Forward(std::move(pending));
++    MaybeDeleteSelf();
++    return;
++  }
++
++  // The protocol of the host for this pool of connections is chosen once,
++  // from what Chrome knows (asynchronous: the host cache is in the network
++  // service), and kept for all the copies of the host.
++  LocalCdnPartitionMemory* memory = partition_memory_.get();
++  if (memory && !protocol_hint_getter_.is_null() &&
++      memory->GetProtocol(GetConnectionKey(pending->request)).chosen.empty()) {
++    ++waiting_;
++    const url::SchemeHostPort origin(pending->request.url);
++    const net::NetworkAnonymizationKey anonymization_key =
++        net::NetworkAnonymizationKey::CreateFromNetworkIsolationKey(
++            GetNetworkIsolationKey(pending->request));
++    protocol_hint_getter_.Run(
++        origin, anonymization_key,
++        base::BindOnce(&LocalCdnURLLoaderFactory::OnProtocolHint,
++                       weak_factory_.GetWeakPtr(), std::move(pending),
++                       std::move(*body)));
++    return;
++  }
++  Answer(std::move(pending), std::move(*body));
++}
++
++void LocalCdnURLLoaderFactory::OnProtocolHint(
++    std::unique_ptr<PendingRequest> pending,
++    std::string body,
++    const ProtocolHint& hint) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  DCHECK_GT(waiting_, 0u);
++  --waiting_;
++  if (LocalCdnPartitionMemory* memory = partition_memory_.get()) {
++    LocalCdnPartitionMemory::Protocol& protocol =
++        memory->GetProtocol(GetConnectionKey(pending->request));
++    if (protocol.chosen.empty()) {
++      protocol.chosen = std::string(
++          protocol.real_alpn.empty()
++              ? ChooseProtocol(pending->request.url.host(), hint)
++              : ProtocolAfterRealResponse(protocol.real_alpn,
++                                          protocol.real_alt_svc_h3,
++                                          hint.quic_enabled));
++    }
++  }
++  Answer(std::move(pending), std::move(body));
++}
++
++void LocalCdnURLLoaderFactory::Answer(std::unique_ptr<PendingRequest> pending,
++                                      std::string body) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  const base::TimeTicks now = base::TimeTicks::Now();
++  const int load_flags = pending->request.load_flags;
++  const std::optional<std::string> cache_key =
++      GetHttpCacheKey(pending->request);
++  LocalCdnPartitionMemory* memory = partition_memory_.get();
++  std::string protocol = "h2";
++  if (memory) {
++    const std::string& chosen =
++        memory->GetProtocol(GetConnectionKey(pending->request)).chosen;
++    if (!chosen.empty()) {
++      protocol = chosen;
++    }
++  }
++  const bool may_use_cache =
++      !(load_flags & (net::LOAD_BYPASS_CACHE | net::LOAD_DISABLE_CACHE));
++  const LocalCdnPartitionMemory::Response* cached =
++      memory && cache_key && may_use_cache ? memory->Find(*cache_key)
++                                           : nullptr;
++  ResponseTiming timing;
++  base::TimeTicks respond_at = now;
++  if (cached && (load_flags & net::LOAD_VALIDATE_CACHE)) {
++    // In the HTTP cache, but to revalidate: a conditional request that the
++    // CDN answers with 304, then the cached copy.
++    const base::Time date = cached->date;
++    timing = SimulateNetworkResponse(*pending, memory, protocol,
++                                     /*body_size=*/0);
++    timing.validated = true;
++    timing.date = date;
++    respond_at = std::max(now, timing.completion);
++  } else if (cached) {
++    // In the HTTP cache of this partition: a cached response, not before the
++    // first response ends.
++    timing.date = cached->date;
++    // The HTTP cache keeps the protocol of the response that filled it.
++    timing.protocol = cached->protocol.empty() ? "h2" : cached->protocol;
++    respond_at = std::max(now, cached->ready);
++  } else if (load_flags & net::LOAD_ONLY_FROM_CACHE) {
++    // Not in the HTTP cache: the network service answers as it would.
++    Forward(std::move(pending));
++    MaybeDeleteSelf();
++    return;
++  } else {
++    timing = SimulateNetworkResponse(*pending, memory, protocol,
++                                     pending->entry->encoded_body_size);
++    if (timing.completion < now) {
++      // Preparing the copy took longer than the simulated transfer: the
++      // request waited before it was sent.
++      const base::TimeDelta wait = now - timing.completion;
++      net::LoadTimingInfo& load_timing = timing.load_timing;
++      net::LoadTimingInfo::ConnectTiming& connect = load_timing.connect_timing;
++      for (base::TimeTicks* event :
++           {&connect.domain_lookup_start, &connect.domain_lookup_end,
++            &connect.connect_start, &connect.connect_end, &connect.ssl_start,
++            &connect.ssl_end, &load_timing.send_start, &load_timing.send_end,
++            &load_timing.receive_headers_start,
++            &load_timing.receive_non_informational_headers_start,
++            &load_timing.receive_headers_end, &timing.completion}) {
++        if (!event->is_null()) {
++          *event += wait;
++        }
++      }
++    }
++    respond_at = timing.completion;
++    timing.date = base::Time::Now() + (respond_at - now);
++    if (memory && cache_key && !(load_flags & net::LOAD_DISABLE_CACHE)) {
++      memory->Add(*cache_key, {.date = timing.date,
++                               .last_used = timing.date,
++                               .ready = respond_at,
++                               .protocol = timing.protocol});
++    }
++  }
++  ++waiting_;
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++      FROM_HERE,
++      base::BindOnce(&LocalCdnURLLoaderFactory::OnResponseTime,
++                     weak_factory_.GetWeakPtr(), std::move(pending),
++                     std::move(body), std::move(timing)),
++      respond_at - now);
++}
++
++void LocalCdnURLLoaderFactory::OnResponseTime(
++    std::unique_ptr<PendingRequest> pending,
++    std::string body,
++    ResponseTiming timing) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  DCHECK_GT(waiting_, 0u);
++  --waiting_;
++  Respond(std::move(pending), std::move(body), timing);
++  MaybeDeleteSelf();
++}
++
++void LocalCdnURLLoaderFactory::Respond(std::unique_ptr<PendingRequest> pending,
++                                       std::string body,
++                                       const ResponseTiming& timing) {
++  MojoCreateDataPipeOptions pipe_options;
++  pipe_options.struct_size = sizeof(MojoCreateDataPipeOptions);
++  pipe_options.flags = MOJO_CREATE_DATA_PIPE_FLAG_NONE;
++  pipe_options.element_num_bytes = 1;
++  pipe_options.capacity_num_bytes =
++      base::checked_cast<uint32_t>(std::max<size_t>(body.size(), 1));
++  mojo::ScopedDataPipeProducerHandle producer;
++  mojo::ScopedDataPipeConsumerHandle consumer;
++  if (mojo::CreateDataPipe(&pipe_options, producer, consumer) !=
++          MOJO_RESULT_OK ||
++      producer->WriteAllData(base::as_byte_span(body)) != MOJO_RESULT_OK) {
++    Forward(std::move(pending));
++    return;
++  }
++  // End of the body.
++  producer.reset();
++
++  VLOG(1) << "[LocalCDN] local: " << pending->request.url;
++  mojo::MakeSelfOwnedReceiver(std::make_unique<CompletedURLLoader>(),
++                              std::move(pending->loader));
++  mojo::Remote<network::mojom::URLLoaderClient> client(
++      std::move(pending->client));
++  network::mojom::URLResponseHeadPtr head =
++      CreateResponseHead(*pending->entry, pending->request, body.size(),
++                         timing.date);
++  if (timing.from_cache) {
++    head->was_fetched_via_cache = true;
++  } else {
++    head->load_timing = timing.load_timing;
++    head->request_start = timing.load_timing.request_start;
++    head->response_start = timing.load_timing.receive_headers_start;
++    head->request_time = timing.load_timing.request_start_time;
++    head->response_time = timing.date;
++    head->network_accessed = true;
++    head->was_fetched_via_cache = timing.validated;
++    head->is_validated = timing.validated;
++  }
++  // The protocol that Chrome would have used (ChooseProtocol()), or for a
++  // cached response the one of the response that filled the cache; Resource
++  // Timing reports it as nextHopProtocol.
++  head->alpn_negotiated_protocol = timing.protocol;
++  client->OnReceiveResponse(std::move(head), std::move(consumer),
++                            std::nullopt);
++  // Sizes reported to the page (Resource Timing): the encoded body size is the
++  // compressed size that the CDN sends, so that a page cannot tell the local
++  // copy from the CDN copy by comparing encodedBodySize and decodedBodySize.
++  network::URLLoaderCompletionStatus status(net::OK);
++  const size_t encoded_body_size = pending->entry->encoded_body_size > 0
++                                       ? pending->entry->encoded_body_size
++                                       : body.size();
++  // A cached response: nothing transferred (Blink then reports transferSize 0
++  // and deliveryType "cache", see ResourceResponse::CacheState()). A network
++  // response: the headers and the body as the CDN sends them; for a 304, the
++  // headers only.
++  status.encoded_data_length = base::ByteSize(
++      timing.from_cache   ? 0
++      : timing.validated ? timing.header_bytes
++                         : encoded_body_size + timing.header_bytes);
++  status.encoded_body_length = base::ByteSize(encoded_body_size);
++  status.decoded_body_length = base::ByteSize(body.size());
++  status.completion_time =
++      timing.from_cache ? base::TimeTicks::Now() : timing.completion;
++  client->OnComplete(status);
++}
++
++void LocalCdnURLLoaderFactory::Forward(
++    std::unique_ptr<PendingRequest> pending) {
++  if (!target_factory_.is_connected()) {
++    return;
++  }
++  target_factory_->CreateLoaderAndStart(
++      std::move(pending->loader), pending->request_id, pending->options,
++      pending->request,
++      MaybeObserve(pending->request, std::move(pending->client)),
++      pending->traffic_annotation);
++}
++
++void LocalCdnURLLoaderFactory::Clone(
++    mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver) {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  receivers_.Add(this, std::move(receiver));
++}
++
++void LocalCdnURLLoaderFactory::OnDisconnect() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  MaybeDeleteSelf();
++}
++
++void LocalCdnURLLoaderFactory::MaybeDeleteSelf() {
++  if (preparing_ == 0 && waiting_ == 0 &&
++      (!target_factory_.is_connected() || receivers_.empty())) {
++    delete this;
++  }
++}
++
++}  // namespace localcdn
+diff --git a/components/localcdn/localcdn_url_loader_factory.h b/components/localcdn/localcdn_url_loader_factory.h
+new file mode 100644
+--- /dev/null
++++ b/components/localcdn/localcdn_url_loader_factory.h
+@@ -0,0 +1,179 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#ifndef COMPONENTS_LOCALCDN_LOCALCDN_URL_LOADER_FACTORY_H_
++#define COMPONENTS_LOCALCDN_LOCALCDN_URL_LOADER_FACTORY_H_
++
++#include <stdint.h>
++
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/functional/callback.h"
++#include "base/memory/weak_ptr.h"
++#include "base/sequence_checker.h"
++#include "base/time/time.h"
++#include "mojo/public/cpp/bindings/pending_receiver.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "net/base/load_timing_info.h"
++#include "components/localcdn/localcdn_policy.h"
++#include "net/base/network_anonymization_key.h"
++#include "net/base/network_isolation_key.h"
++#include "services/network/public/mojom/url_loader_factory.mojom.h"
++#include "url/scheme_host_port.h"
++
++namespace localcdn {
++
++class LocalCdnPartitionMemory;
++struct ManifestEntry;
++
++// A proxy URLLoaderFactory that answers the requests to the CDN URLs of the
++// manifest with the local copy of the file, and passes every other request to
++// the next factory unchanged. A request that matches is served locally only
++// if the copy still has the SHA-256 of the manifest and matches the integrity
++// metadata of the request; otherwise it goes to the network. The proxy deletes
++// itself when its receivers or the next factory are disconnected.
++//
++// A local copy answers as the CDN copy would through the HTTP cache: the
++// first time in a partition of the HTTP cache (`network_isolation_key`, as
++// net::HttpCache keys it), like a network response, after a plausible delay;
++// afterwards, like a cached response. `partition_memory` keeps what the HTTP
++// cache would hold.
++class LocalCdnURLLoaderFactory : public network::mojom::URLLoaderFactory {
++ public:
++  // Whether the feature is on; checked for each request.
++  using IsEnabledCallback = base::RepeatingCallback<bool()>;
++  // The bytes of a resource of the data pack (maybe compressed), which must
++  // stay valid and unchanged for the life of the process (the data pack is
++  // memory-mapped), or an empty view if absent.
++  using ResourceGetter = base::RepeatingCallback<std::string_view(int)>;
++  // What Chrome knows of the protocol of a CDN host for the given network
++  // anonymization key, without a network request (see ProtocolHint). Must
++  // call back, once.
++  using ProtocolHintGetter = base::RepeatingCallback<void(
++      const url::SchemeHostPort&,
++      const net::NetworkAnonymizationKey&,
++      base::OnceCallback<void(const ProtocolHint&)>)>;
++
++  // Must be called on the sequence where the factory runs (the UI thread).
++  static void Create(
++      mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++      mojo::PendingRemote<network::mojom::URLLoaderFactory> target_factory,
++      IsEnabledCallback is_enabled,
++      ResourceGetter resource_getter,
++      const net::NetworkIsolationKey& network_isolation_key,
++      base::WeakPtr<LocalCdnPartitionMemory> partition_memory,
++      ProtocolHintGetter protocol_hint_getter);
++
++  // The resources of localcdn_resources.pak, from ui::ResourceBundle.
++  static std::string_view GetResourceFromBundle(int resource_id);
++
++  LocalCdnURLLoaderFactory(const LocalCdnURLLoaderFactory&) = delete;
++  LocalCdnURLLoaderFactory& operator=(const LocalCdnURLLoaderFactory&) =
++      delete;
++
++  // network::mojom::URLLoaderFactory:
++  void CreateLoaderAndStart(
++      mojo::PendingReceiver<network::mojom::URLLoader> loader,
++      int32_t request_id,
++      uint32_t options,
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client,
++      const net::MutableNetworkTrafficAnnotationTag& traffic_annotation)
++      override;
++  void Clone(mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver)
++      override;
++
++ private:
++  struct PendingRequest;
++  // When and how a local response is given.
++  struct ResponseTiming {
++    // As a cached response (true) or as a network response (false).
++    bool from_cache = true;
++    // A network response that revalidated the cached copy (304): only the
++    // headers are transferred.
++    bool validated = false;
++    // Date header.
++    base::Time date;
++    // ALPN of the response ("h3" or "h2").
++    std::string protocol = "h2";
++    // Network response only: the simulated events and size of the headers.
++    net::LoadTimingInfo load_timing;
++    base::TimeTicks completion;
++    int header_bytes = 0;
++  };
++
++  LocalCdnURLLoaderFactory(
++      mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver,
++      mojo::PendingRemote<network::mojom::URLLoaderFactory> target_factory,
++      IsEnabledCallback is_enabled,
++      ResourceGetter resource_getter,
++      const net::NetworkIsolationKey& network_isolation_key,
++      base::WeakPtr<LocalCdnPartitionMemory> partition_memory,
++      ProtocolHintGetter protocol_hint_getter);
++  ~LocalCdnURLLoaderFactory() override;
++
++  const net::NetworkIsolationKey& GetNetworkIsolationKey(
++      const network::ResourceRequest& request) const;
++  // The key of `request` in the HTTP cache, or nullopt if the HTTP cache
++  // would not keep it (transient partition).
++  std::optional<std::string> GetHttpCacheKey(
++      const network::ResourceRequest& request) const;
++  // The pool of connections that `request` would use.
++  // The pool of connections that `request` would use: network anonymization
++  // key and origin; also the key of what Chrome knows of its protocol.
++  std::string GetConnectionKey(const network::ResourceRequest& request) const;
++  // Passes the responses of the CDN hosts to the client through an observer
++  // that notes their protocol (see LocalCdnPartitionMemory::NoteRealResponse).
++  mojo::PendingRemote<network::mojom::URLLoaderClient> MaybeObserve(
++      const network::ResourceRequest& request,
++      mojo::PendingRemote<network::mojom::URLLoaderClient> client);
++  void OnProtocolHint(std::unique_ptr<PendingRequest> pending,
++                      std::string body,
++                      const ProtocolHint& hint);
++  // Answers with the local copy, as the HTTP cache or the network would.
++  void Answer(std::unique_ptr<PendingRequest> pending, std::string body);
++  // The events of a network response whose body has `body_size` bytes.
++  ResponseTiming SimulateNetworkResponse(const PendingRequest& pending,
++                                         LocalCdnPartitionMemory* memory,
++                                         const std::string& protocol,
++                                         size_t body_size);
++
++  void OnBodyReady(std::unique_ptr<PendingRequest> pending,
++                   std::optional<std::string> body);
++  void OnResponseTime(std::unique_ptr<PendingRequest> pending,
++                      std::string body,
++                      ResponseTiming timing);
++  void Respond(std::unique_ptr<PendingRequest> pending,
++               std::string body,
++               const ResponseTiming& timing);
++  void Forward(std::unique_ptr<PendingRequest> pending);
++  void OnDisconnect();
++  // Deletes the factory once nobody can use it and no local response is
++  // being prepared.
++  void MaybeDeleteSelf();
++
++  // Requests whose body is being prepared on the thread pool, and their limit
++  // (more go to the network).
++  static constexpr size_t kMaxPreparing = 16;
++  size_t preparing_ = 0;
++  // Local responses waiting for their time.
++  size_t waiting_ = 0;
++  mojo::ReceiverSet<network::mojom::URLLoaderFactory> receivers_;
++  mojo::Remote<network::mojom::URLLoaderFactory> target_factory_;
++  IsEnabledCallback is_enabled_;
++  ResourceGetter resource_getter_;
++  const net::NetworkIsolationKey network_isolation_key_;
++  base::WeakPtr<LocalCdnPartitionMemory> partition_memory_;
++  ProtocolHintGetter protocol_hint_getter_;
++
++  SEQUENCE_CHECKER(sequence_checker_);
++  base::WeakPtrFactory<LocalCdnURLLoaderFactory> weak_factory_{this};
++};
++
++}  // namespace localcdn
++
++#endif  // COMPONENTS_LOCALCDN_LOCALCDN_URL_LOADER_FACTORY_H_
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/Kromite-LocalCDN.inc b/cromite_flags/chrome/browser/about_flags_cc/Kromite-LocalCDN.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/about_flags_cc/Kromite-LocalCDN.inc
+@@ -0,0 +1,13 @@
++#ifdef FLAG_SECTION
++
++    {"localcdn",
++     "Serve common web libraries locally",
++     "Serves popular libraries that websites load from public CDNs (cdnjs, "
++     "jsDelivr, unpkg, Google Hosted Libraries...) from identical copies "
++     "built into Kromite, so that these CDNs do not see the pages you visit. "
++     "Default: the \"Serve common web libraries locally\" setting in "
++     "chrome://settings/privacy, on unless changed there.",
++     kOsAll,
++     FEATURE_VALUE_TYPE(features::kKromiteLocalCdn)},
++
++#endif
+diff --git a/cromite_flags/chrome/browser/browser_features_cc/Kromite-LocalCDN.inc b/cromite_flags/chrome/browser/browser_features_cc/Kromite-LocalCDN.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_cc/Kromite-LocalCDN.inc
+@@ -0,0 +1,7 @@
++// Kromite-LocalCDN: serves common web libraries requested from public CDNs
++// from the copies built into Kromite. BASE_FEATURE, not CROMITE_FEATURE: the
++// setting decides while the localcdn flag is on Default
++// (FeatureList::IsFeatureOverridden).
++BASE_FEATURE(kKromiteLocalCdn,
++             "KromiteLocalCdn",
++             base::FEATURE_ENABLED_BY_DEFAULT);
+diff --git a/cromite_flags/chrome/browser/browser_features_h/Kromite-LocalCDN.inc b/cromite_flags/chrome/browser/browser_features_h/Kromite-LocalCDN.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_h/Kromite-LocalCDN.inc
+@@ -0,0 +1 @@
++BASE_DECLARE_FEATURE(kKromiteLocalCdn);
+diff --git a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
+--- a/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
++++ b/third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc
+@@ -105,6 +105,7 @@
+ #include "third_party/blink/renderer/platform/weborigin/scheme_registry.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_origin.h"
+ #include "third_party/blink/renderer/platform/weborigin/security_policy.h"
++#include "third_party/blink/renderer/platform/wtf/text/base64.h"
+ #include "third_party/blink/renderer/platform/wtf/text/format.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
+ #include "third_party/blink/renderer/platform/wtf/text/string_builder.h"
+@@ -119,6 +120,41 @@ constexpr uint32_t ResourceFetcher::kKeepaliveInflightBytesQuota;
+ 
+ namespace {
+ 
++// Kromite-LocalCDN: the integrity metadata in the syntax of the integrity
++// attribute, for requests that have the metadata but not the attribute.
++String SerializeIntegrityMetadata(const IntegrityMetadataSet& metadata_set) {
++  StringBuilder builder;
++  auto append = [&builder](const IntegrityMetadata& metadata) {
++    const char* prefix = nullptr;
++    switch (metadata.algorithm) {
++      case IntegrityAlgorithm::kSha256:
++        prefix = "sha256-";
++        break;
++      case IntegrityAlgorithm::kSha384:
++        prefix = "sha384-";
++        break;
++      case IntegrityAlgorithm::kSha512:
++        prefix = "sha512-";
++        break;
++      case IntegrityAlgorithm::kEd25519:
++        prefix = "ed25519-";
++        break;
++    }
++    if (!builder.empty()) {
++      builder.Append(' ');
++    }
++    builder.Append(prefix);
++    builder.Append(Base64Encode(metadata.value));
++  };
++  for (const IntegrityMetadata& metadata : metadata_set.hashes) {
++    append(metadata);
++  }
++  for (const IntegrityMetadata& metadata : metadata_set.public_keys) {
++    append(metadata);
++  }
++  return builder.ToString();
++}
++
+ String LinkAsAttributeToString(network::mojom::LinkAsAttribute as) {
+   switch (as) {
+     case network::mojom::LinkAsAttribute::kImage:
+@@ -1390,6 +1426,15 @@ Resource* ResourceFetcher::RequestResource(FetchParameters& params,
+   resource_request.SetInspectorId(identifier);
+   resource_request.SetFromOriginDirtyStyleSheet(
+       params.IsFromOriginDirtyStyleSheet());
++  // Kromite-LocalCDN: the browser serves a CDN file locally only when the
++  // integrity metadata of the request, if any, matches the local copy. Some
++  // requests (the HTML preload scanner, import maps) have the metadata
++  // without the integrity attribute: send the metadata to the browser too.
++  if (resource_request.GetFetchIntegrity().empty() &&
++      !params.GetIntegrityMetadata().empty()) {
++    resource_request.SetFetchIntegrity(
++        SerializeIntegrityMetadata(params.GetIntegrityMetadata()));
++  }
+ 
+   // TODO(crbug.com/563000235): Centralize `SetSkipServiceWorker()` call here
+   // for Isolated World Resources.
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -1828,6 +1828,12 @@
+     "includes": [10140],
+   },
+ 
++  # Kromite-LocalCDN: copies of web libraries served instead of public CDNs.
++  "third_party/localcdn/localcdn_resources.grd": {
++    "META": {"sizes": {"includes": [1700]}},
++    "includes": [10260],
++  },
++
+   "<(SHARED_INTERMEDIATE_DIR)/THIS_IS_A_PLACEHOLDER.grd": {
+     "META": {"sizes": {"includes": [800]}},
+     "includes": [12000],
+--

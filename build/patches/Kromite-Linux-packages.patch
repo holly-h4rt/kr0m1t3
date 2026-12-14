@@ -1,0 +1,323 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 14:13:18 +0000
+Subject: Linux packages
+
+Build Kromite .deb and .rpm packages with the Chromium installer targets
+(chrome/installer/linux:stable_deb and :stable_rpm):
+
+- the package is "kromite", installed in /opt/askanen/kromite, with the
+  org.askanen.kromite desktop id and the Kromite name, description and
+  links;
+- the packages add no package repository and no signing key to the
+  system, and install no daily cron job: the Chromium packages add the
+  Google repository (dl.google.com) and its key, which Kromite does not
+  use. On removal, nothing of them is cleaned up either.
+
+The dependencies, the desktop entry, the AppArmor profile, the man page
+and the alternatives are unchanged.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/installer/linux/BUILD.gn               |  2 +-
+ .../linux/common/chromium-browser.info        | 28 ++++-----
+ chrome/installer/linux/debian/build.py        | 31 +---------
+ chrome/installer/linux/debian/postinst        |  8 +--
+ chrome/installer/linux/debian/postrm          | 16 -----
+ chrome/installer/linux/rpm/build.py           | 14 +----
+ .../installer/linux/rpm/chrome.spec.template  | 60 ++++++++++---------
+ 7 files changed, 51 insertions(+), 108 deletions(-)
+
+diff --git a/chrome/installer/linux/BUILD.gn b/chrome/installer/linux/BUILD.gn
+--- a/chrome/installer/linux/BUILD.gn
++++ b/chrome/installer/linux/BUILD.gn
+@@ -568,7 +568,7 @@ template("linux_package") {
+   if (is_chrome_branded) {
+     package = "google-chrome"
+   } else {
+-    package = "chromium-browser"
++    package = "kromite"
+   }
+ 
+   deb_target_name = "${target_name}_deb"
+diff --git a/chrome/installer/linux/common/chromium-browser.info b/chrome/installer/linux/common/chromium-browser.info
+--- a/chrome/installer/linux/common/chromium-browser.info
++++ b/chrome/installer/linux/common/chromium-browser.info
+@@ -6,40 +6,40 @@
+ # chromium-browser packages for various platforms.
+ 
+ # Base name of the package.
+-PACKAGE="chromium-browser"
++PACKAGE="kromite"
+ 
+ # Base name of the snap package
+-SNAPNAME="chromium"
++SNAPNAME="kromite"
+ 
+ # Filename of the main executable (for generating launcher scripts, etc.)
+ PROGNAME=chrome
+ 
+ # Base directory for package installation.
+-INSTALLDIR=/opt/chromium.org/chromium
++INSTALLDIR=/opt/askanen/kromite
+ 
+ # Directory for device policy enrollments.
+-ENROLLMENTDIR=/etc/chromium/policies/enrollment
++ENROLLMENTDIR=/etc/kromite/policies/enrollment
+ 
+ # Display string for desktop menu/icon.
+-MENUNAME="Chromium Web Browser"
++MENUNAME="Kromite"
+ 
+ # Brief package description.
+-SHORTDESC="The web browser from the Chromium projects"
++SHORTDESC="Privacy-focused Chromium browser with built-in ad blocking"
+ 
+ # Detailed package description.
+-FULLDESC="Chromium is a browser that combines a minimal design with sophisticated technology to make the web faster, safer, and easier."
++FULLDESC="Kromite is a privacy-focused Chromium browser with built-in ad blocking, based on Cromite."
+ 
+ # Package maintainer information.
+-MAINTNAME="Chromium Linux Team"
+-MAINTMAIL="chromium-packagers@chromium.org"
+-PRODUCTURL="https://www.chromium.org/Home"
++MAINTNAME="askanen"
++MAINTMAIL="hello@askanen.ch"
++PRODUCTURL="https://github.com/askanen/kromite"
+ 
+ PROJECT_LICENSE="BSD-3-Clause and LGPL-2.1+ and Apache-2.0 and IJG and MIT and GPL-2.0+ and ISC and OpenSSL and (MPL-1.1 or GPL-2.0 or LGPL-2.0)"
+ 
+-DEVELOPER_NAME="The Chromium Authors"
++DEVELOPER_NAME="askanen"
+ 
+-BUGTRACKERURL="https://www.chromium.org/for-testers/bug-reporting-guidelines"
++BUGTRACKERURL="https://github.com/askanen/kromite/issues"
+ 
+-HELPURL="https://chromium.googlesource.com/chromium/src/+/main/docs/linux/debugging.md"
++HELPURL="https://github.com/askanen/kromite"
+ 
+-RDN="org.chromium.Chromium"
++RDN="org.askanen.kromite"
+diff --git a/chrome/installer/linux/debian/build.py b/chrome/installer/linux/debian/build.py
+--- a/chrome/installer/linux/debian/build.py
++++ b/chrome/installer/linux/debian/build.py
+@@ -120,10 +120,6 @@ def main() -> None:
+         inst.prep_staging_common()
+         (staging_dir / "DEBIAN").mkdir(parents=True, exist_ok=True)
+         (staging_dir / "DEBIAN").chmod(installer.StandardPermissions.EXECUTABLE)
+-        (staging_dir / "etc/cron.daily").mkdir(parents=True, exist_ok=True)
+-        (staging_dir / "etc/cron.daily").chmod(
+-            installer.StandardPermissions.EXECUTABLE
+-        )
+         (staging_dir / f"usr/share/doc/{config.usr_bin_symlink_name}").mkdir(
+             parents=True, exist_ok=True
+         )
+@@ -134,32 +130,7 @@ def main() -> None:
+         inst.stage_install_common()
+ 
+         logging.info(f"Staging Debian install files in '{staging_dir}'...")
+-        install_dir = staging_dir / config.info_vars["INSTALLDIR"].lstrip("/")
+-        cron_dir = install_dir / "cron"
+-        cron_dir.mkdir(parents=True, exist_ok=True)
+-        cron_dir.chmod(installer.StandardPermissions.EXECUTABLE)
+-
+-        cron_file = cron_dir / config.info_vars["PACKAGE"]
+-        installer.process_template(
+-            output_dir / "installer/common/repo.cron",
+-            cron_file,
+-            config.get_template_context(),
+-        )
+-        cron_file.chmod(installer.StandardPermissions.EXECUTABLE)
+-
+-        cron_daily_link = (
+-            staging_dir / "etc/cron.daily" / config.info_vars["PACKAGE"]
+-        )
+-        if cron_daily_link.is_symlink() or cron_daily_link.exists():
+-            cron_daily_link.unlink()
+-        os.symlink(
+-            os.path.join(
+-                config.info_vars["INSTALLDIR"],
+-                "cron",
+-                config.info_vars["PACKAGE"],
+-            ),
+-            cron_daily_link,
+-        )
++        # Kromite: no daily cron job (it adds the vendor's package repository).
+ 
+         for script in ["postinst", "prerm", "postrm"]:
+             dest = staging_dir / "DEBIAN" / script
+diff --git a/chrome/installer/linux/debian/postinst b/chrome/installer/linux/debian/postinst
+--- a/chrome/installer/linux/debian/postinst
++++ b/chrome/installer/linux/debian/postinst
+@@ -54,14 +54,8 @@ update-alternatives --install /usr/bin/gnome-www-browser gnome-www-browser \
+ update-alternatives --install /usr/bin/@@package_orig @@package_orig \
+   /usr/bin/@@usr_bin_symlink_name $PRIORITY
+ 
+-@@include@@../common/apt.include
+-
+ @@include@@../common/symlinks.include
+ 
+ remove_udev_symlinks
+ 
+-## MAIN ##
+-install_key
+-install_deb822_sources
+-remove_legacy_list
+-remove_legacy_key
++# Kromite: no package repository nor signing key is added to the system.
+diff --git a/chrome/installer/linux/debian/postrm b/chrome/installer/linux/debian/postrm
+--- a/chrome/installer/linux/debian/postrm
++++ b/chrome/installer/linux/debian/postrm
+@@ -15,22 +15,6 @@ fi
+ 
+ @@include@@../common/variables.include
+ 
+-@@include@@../common/apt.include
+-
+ @@include@@../common/symlinks.include
+ 
+ remove_udev_symlinks
+-
+-# Only remove the defaults file if it is not empty. An empty file was probably
+-# put there by the sysadmin to disable automatic repository configuration, as
+-# per the instructions on the package download page.
+-if [ -s "$DEFAULTS_FILE" ]; then
+-  # Make sure the package defaults are removed before the repository config,
+-  # otherwise it could result in the repository config being removed, but the
+-  # package defaults remain and are set to not recreate the repository config.
+-  # In that case, future installs won't recreate it and won't get auto-updated.
+-  rm "$DEFAULTS_FILE" || exit 1
+-fi
+-# Remove any Google repository added by the package.
+-clean_sources_lists
+-uninstall_key
+diff --git a/chrome/installer/linux/rpm/build.py b/chrome/installer/linux/rpm/build.py
+--- a/chrome/installer/linux/rpm/build.py
++++ b/chrome/installer/linux/rpm/build.py
+@@ -108,22 +108,10 @@ def main() -> None:
+         inst = installer.Installer(config)
+ 
+         inst.prep_staging_common()
+-        (staging_dir / "etc/cron.daily").mkdir(parents=True, exist_ok=True)
+-        (staging_dir / "etc/cron.daily").chmod(
+-            installer.StandardPermissions.EXECUTABLE
+-        )
+ 
++        # Kromite: no daily cron job (it adds the vendor's package repository).
+         inst.stage_install_common()
+ 
+-        logging.info(f"Staging RPM install files in '{staging_dir}'...")
+-        cron_file = staging_dir / "etc/cron.daily" / config.info_vars["PACKAGE"]
+-        installer.process_template(
+-            output_dir / "installer/common/rpmrepo.cron",
+-            cron_file,
+-            config.get_template_context(),
+-        )
+-        cron_file.chmod(installer.StandardPermissions.EXECUTABLE)
+-
+         # do_package logic
+         logging.info(f"Packaging {args.arch}...")
+ 
+diff --git a/chrome/installer/linux/rpm/chrome.spec.template b/chrome/installer/linux/rpm/chrome.spec.template
+--- a/chrome/installer/linux/rpm/chrome.spec.template
++++ b/chrome/installer/linux/rpm/chrome.spec.template
+@@ -58,13 +58,12 @@ if [ -z "@@INSTALLDIR" -o ! -d "@@staging_dir/@@INSTALLDIR" ] ; then
+ fi
+ 
+ install -m 755 -d \
+-  "$RPM_BUILD_ROOT/etc" \
+   "$RPM_BUILD_ROOT/opt" \
+   "$RPM_BUILD_ROOT/usr"
+ # This is hard coded for now
+ # Ownership is set declaratively to root:root by %defattr in %files, so only
+ # preserve permissions, symlinks, and timestamps here.
+-cp -a --no-preserve=ownership "@@staging_dir/etc/" "$RPM_BUILD_ROOT/"
++# Kromite: no etc/ (it only held the daily cron job).
+ cp -a --no-preserve=ownership "@@staging_dir/opt/" "$RPM_BUILD_ROOT/"
+ cp -a --no-preserve=ownership "@@staging_dir/usr/" "$RPM_BUILD_ROOT/"
+ 
+@@ -87,7 +86,6 @@ rm -rf "$RPM_BUILD_ROOT"
+ 
+ # Be explicit about the files we scatter throughout the system we don't
+ # accidentally "own" stuff that's not ours (crbug.com/40194046).
+-/etc/cron.daily/@@PACKAGE
+ %ghost %attr(755,root,root) /usr/bin/@@package_orig
+ /usr/bin/@@usr_bin_symlink_name
+ /usr/share/appdata/@@PACKAGE.appdata.xml
+@@ -118,7 +116,22 @@ exit 0
+ 
+ @@include@@../common/postinst.include
+ 
+-@@include@@../common/rpm.include
++# Kromite: only get_lib_dir() of rpm.include, without the package repository
++# and the signing key.
++DEFAULT_ARCH="@@architecture"
++
++get_lib_dir() {
++  if [ "$DEFAULT_ARCH" = "i386" ] || [ "$DEFAULT_ARCH" = "armhf" ] || \
++      [ "$DEFAULT_ARCH" = "mipsel" ]; then
++    LIBDIR=lib
++  elif [ "$DEFAULT_ARCH" = "x86_64" ] || [ "$DEFAULT_ARCH" = "aarch64" ] || \
++        [ "$DEFAULT_ARCH" = "mips64el" ]; then
++    LIBDIR=lib64
++  else
++    echo Unknown CPU Architecture: "$DEFAULT_ARCH"
++    exit 1
++  fi
++}
+ 
+ @@include@@../common/symlinks.include
+ 
+@@ -127,28 +140,6 @@ add_nss_symlinks
+ 
+ remove_udev_symlinks
+ 
+-if [ ! -e "$DEFAULTS_FILE" ]; then
+-  echo 'repo_add_once="true"' > "$DEFAULTS_FILE"
+-fi
+-
+-. "$DEFAULTS_FILE"
+-
+-if [ "$repo_add_once" = "true" ]; then
+-  determine_rpm_package_manager
+-
+-  for PACKAGEMANAGER in ${PACKAGEMANAGERS[*]}
+-  do
+-    case $PACKAGEMANAGER in
+-    "yum")
+-      install_yum
+-      ;;
+-    "zypp")
+-      install_zypp
+-      ;;
+-    esac
+-  done
+-fi
+-
+ CHANNEL=@@channel
+ case $CHANNEL in
+   stable )
+@@ -182,7 +173,22 @@ elif [ "$1" -eq "1" ]; then
+   mode="upgrade"
+ fi
+ 
+-@@include@@../common/rpm.include
++# Kromite: only get_lib_dir() of rpm.include, without the package repository
++# and the signing key.
++DEFAULT_ARCH="@@architecture"
++
++get_lib_dir() {
++  if [ "$DEFAULT_ARCH" = "i386" ] || [ "$DEFAULT_ARCH" = "armhf" ] || \
++      [ "$DEFAULT_ARCH" = "mipsel" ]; then
++    LIBDIR=lib
++  elif [ "$DEFAULT_ARCH" = "x86_64" ] || [ "$DEFAULT_ARCH" = "aarch64" ] || \
++        [ "$DEFAULT_ARCH" = "mips64el" ]; then
++    LIBDIR=lib64
++  else
++    echo Unknown CPU Architecture: "$DEFAULT_ARCH"
++    exit 1
++  fi
++}
+ 
+ @@include@@../common/symlinks.include
+ 
+--

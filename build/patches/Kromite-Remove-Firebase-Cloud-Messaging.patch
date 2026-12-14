@@ -1,0 +1,149 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:35:39 +0000
+Subject: Remove Firebase Cloud Messaging integration
+
+Chromium 159 adds a new Firebase Cloud Messaging client in
+components/fcm (FcmManager, FcmBridge), built into chrome_java.
+FcmManager initialized the Firebase SDK and fetched/deleted a
+Firebase Installation ID from Google servers.
+
+Remove the Firebase and GMS tasks dependencies of fcm_java and
+make FcmManager inert: no Firebase app is created, the installation
+ID is always empty and deletion always fails. FcmBridge and the
+native FcmDriverAndroid are kept so the JNI graph stays intact.
+Same approach as GCM in Remove-binary-blob-integrations.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ components/fcm/android/BUILD.gn               |  6 --
+ .../chromium/components/fcm/FcmManager.java   | 67 +------------------
+ 2 files changed, 2 insertions(+), 71 deletions(-)
+
+diff --git a/components/fcm/android/BUILD.gn b/components/fcm/android/BUILD.gn
+--- a/components/fcm/android/BUILD.gn
++++ b/components/fcm/android/BUILD.gn
+@@ -11,9 +11,6 @@ generate_jni("jni_headers") {
+ 
+ android_library("fcm_java") {
+   deps = [
+-    "$google_play_services_package:google_firebase_firebase_common_java",
+-    "$google_play_services_package:google_firebase_firebase_installations_java",
+-    "$google_play_services_package:google_play_services_tasks_java",
+     "//base:base_java",
+     "//build/android:build_java",
+     "//third_party/androidx:androidx_annotation_annotation_java",
+@@ -34,9 +31,6 @@ robolectric_library("components_fcm_junit_tests") {
+   ]
+   deps = [
+     ":fcm_java",
+-    "$google_play_services_package:google_firebase_firebase_common_java",
+-    "$google_play_services_package:google_firebase_firebase_installations_java",
+-    "$google_play_services_package:google_play_services_tasks_java",
+     "//base:base_java",
+     "//base:base_junit_test_support",
+     "//third_party/jni_zero:jni_zero_java",
+diff --git a/components/fcm/android/java/src/org/chromium/components/fcm/FcmManager.java b/components/fcm/android/java/src/org/chromium/components/fcm/FcmManager.java
+--- a/components/fcm/android/java/src/org/chromium/components/fcm/FcmManager.java
++++ b/components/fcm/android/java/src/org/chromium/components/fcm/FcmManager.java
+@@ -10,10 +10,6 @@ import android.text.TextUtils;
+ import androidx.annotation.VisibleForTesting;
+ import androidx.annotation.WorkerThread;
+ 
+-import com.google.firebase.FirebaseApp;
+-import com.google.firebase.FirebaseOptions;
+-import com.google.firebase.installations.FirebaseInstallations;
+-
+ import org.chromium.base.Callback;
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.Log;
+@@ -42,9 +38,6 @@ public class FcmManager {
+     private static final Object sLock = new Object();
+     private static @Nullable FcmManager sInstance;
+ 
+-    private final FirebaseApp mFirebaseApp;
+-    private final FirebaseInstallations mInstallations;
+-
+     /**
+      * Returns the singleton FcmManager instance, initializing it lazily if needed.
+      *
+@@ -91,29 +84,6 @@ public class FcmManager {
+ 
+     protected FcmManager(Context context, String projectId) {
+         assert !TextUtils.isEmpty(projectId) : "Project ID must not be empty.";
+-        FirebaseOptions options =
+-                new FirebaseOptions.Builder()
+-                        .setProjectId(projectId)
+-                        .setApplicationId(DEFAULT_APP_ID)
+-                        .setApiKey("unused")
+-                        .build();
+-        FirebaseApp app = null;
+-        for (FirebaseApp existingApp : FirebaseApp.getApps(context)) {
+-            if (APP_NAME.equals(existingApp.getName())) {
+-                app = existingApp;
+-                break;
+-            }
+-        }
+-        if (app == null) {
+-            app = FirebaseApp.initializeApp(context, options, APP_NAME);
+-        }
+-        mFirebaseApp = app;
+-        mInstallations = FirebaseInstallations.getInstance(mFirebaseApp);
+-    }
+-
+-    protected FcmManager(FirebaseApp app, FirebaseInstallations installations) {
+-        mFirebaseApp = app;
+-        mInstallations = installations;
+     }
+ 
+     /**
+@@ -122,22 +92,7 @@ public class FcmManager {
+      * @param callback Callback invoked with the Installation ID, or empty string on failure.
+      */
+     public void fetchInstallationId(Callback<String> callback) {
+-        mInstallations
+-                .getId()
+-                .addOnCompleteListener(
+-                        task -> {
+-                            if (task.isSuccessful()) {
+-                                callback.onResult(task.getResult());
+-                            } else {
+-                                Exception exception = task.getException();
+-                                if (exception != null) {
+-                                    Log.e(TAG, "Failed to fetch installation ID", exception);
+-                                } else {
+-                                    Log.e(TAG, "Failed to fetch installation ID");
+-                                }
+-                                callback.onResult("");
+-                            }
+-                        });
++        callback.onResult("");
+     }
+ 
+     /**
+@@ -146,24 +101,6 @@ public class FcmManager {
+      * @param callback Callback invoked with true if deletion succeeded, false otherwise.
+      */
+     public void deleteInstallationId(Callback<Boolean> callback) {
+-        mInstallations
+-                .delete()
+-                .addOnCompleteListener(
+-                        task -> {
+-                            if (!task.isSuccessful()) {
+-                                Exception exception = task.getException();
+-                                if (exception != null) {
+-                                    Log.e(TAG, "Failed to delete installation ID", exception);
+-                                } else {
+-                                    Log.e(TAG, "Failed to delete installation ID");
+-                                }
+-                            }
+-                            callback.onResult(task.isSuccessful());
+-                        });
+-    }
+-
+-    /** Returns the underlying FirebaseApp. */
+-    public FirebaseApp getFirebaseApp() {
+-        return mFirebaseApp;
++        callback.onResult(false);
+     }
+ }
+--

@@ -1,0 +1,190 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:39:53 +0000
+Subject: Adblock element hiding on non-tab contents
+
+Up to Chromium 153, the eyeo integration registered the adblock
+WebContents observer (element hiding and collapsing of blocked elements)
+and started the adblock background services from
+TabHelpers::AttachTabHelpers, which was also used for WebContents that
+are not tabs. Chromium 159 removed TabHelpers: each of those callers now
+attaches its own subset of helpers, and the adblock block was only ported
+to the two TabFeatures (regular tabs).
+
+Restore the 153 coverage by registering the observer (same call as in
+TabFeatures, with the HostContentSettingsMap of the profile) and starting
+the background services in:
+- ChromeThinWebViewInitializer::AttachTabHelpers (Android thin webviews,
+  e.g. the ephemeral preview tab);
+- PrerenderWebContentsDelegateImpl::PrerenderWebContentsCreated
+  (prerendering into a new tab);
+- ChromeNoStatePrefetchContentsDelegate::OnNoStatePrefetchContentsCreated
+  (NoStatePrefetch).
+
+Network request blocking does not depend on this observer; only
+element hiding was missing on those WebContents.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/android/thin_webview/BUILD.gn       |  2 ++
+ .../chrome_thin_webview_initializer.cc             | 13 +++++++++++++
+ .../preloading/prefetch/no_state_prefetch/BUILD.gn |  1 +
+ .../chrome_no_state_prefetch_contents_delegate.cc  | 14 ++++++++++++++
+ chrome/browser/preloading/prerender/BUILD.gn       |  2 ++
+ .../prerender/prerender_web_contents_delegate.cc   | 14 ++++++++++++++
+ 6 files changed, 46 insertions(+)
+
+diff --git a/chrome/browser/android/thin_webview/BUILD.gn b/chrome/browser/android/thin_webview/BUILD.gn
+--- a/chrome/browser/android/thin_webview/BUILD.gn
++++ b/chrome/browser/android/thin_webview/BUILD.gn
+@@ -40,11 +40,13 @@ source_set("initializer") {
+   deps = [
+     "//chrome/browser/android:web_contents_theme_client",
+     "//chrome/browser/content_settings",
++    "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/password_manager",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/subresource_filter",
+     "//chrome/browser/ui/android:context_menu_helper",
+     "//chrome/browser/ui/autofill",
++    "//components/adblock/content:browser",
+     "//components/content_settings/browser",
+     "//components/performance_manager",
+     "//components/permissions",
+diff --git a/chrome/browser/android/thin_webview/chrome_thin_webview_initializer.cc b/chrome/browser/android/thin_webview/chrome_thin_webview_initializer.cc
+--- a/chrome/browser/android/thin_webview/chrome_thin_webview_initializer.cc
++++ b/chrome/browser/android/thin_webview/chrome_thin_webview_initializer.cc
+@@ -7,6 +7,7 @@
+ #include <memory>
+ 
+ #include "chrome/browser/android/web_contents_theme_client.h"
++#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
+ #include "chrome/browser/password_manager/chrome_password_manager_client.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -14,6 +15,8 @@
+ #include "chrome/browser/ui/android/context_menu_helper.h"
+ #include "chrome/browser/ui/autofill/autofill_client_provider.h"
+ #include "chrome/browser/ui/autofill/autofill_client_provider_factory.h"
++#include "components/adblock/content/browser/adblock_webcontents_observer.h"
++#include "components/adblock/content/browser/factories/embedding_utils.h"
+ #include "components/content_settings/browser/page_specific_content_settings.h"
+ #include "components/performance_manager/embedder/performance_manager_registry.h"
+ #include "components/permissions/permission_request_manager.h"
+@@ -35,6 +38,16 @@ void ChromeThinWebViewInitializer::AttachTabHelpers(
+     content::WebContents* web_contents,
+     bool enable_permission_requests,
+     bool enable_browser_autofill) {
++  {
++    Profile* profile =
++        Profile::FromBrowserContext(web_contents->GetBrowserContext());
++    auto* original_profile = profile->GetOriginalProfile();
++    adblock::EnsureBackgroundServicesStarted(original_profile);
++    adblock::RegisterAdblockWebContentObserver<
++        adblock::AdblockWebContentObserver>(
++        web_contents, original_profile,
++        HostContentSettingsMapFactory::GetForProfile(profile));
++  }
+   if (enable_browser_autofill) {
+     Profile* profile =
+         Profile::FromBrowserContext(web_contents->GetBrowserContext());
+diff --git a/chrome/browser/preloading/prefetch/no_state_prefetch/BUILD.gn b/chrome/browser/preloading/prefetch/no_state_prefetch/BUILD.gn
+--- a/chrome/browser/preloading/prefetch/no_state_prefetch/BUILD.gn
++++ b/chrome/browser/preloading/prefetch/no_state_prefetch/BUILD.gn
+@@ -47,6 +47,7 @@ source_set("impl") {
+     "//chrome/browser/sync:factories",
+     "//chrome/browser/task_manager",
+     "//chrome/common",
++    "//components/adblock/content:browser",
+     "//components/content_settings/core/browser:cookie_settings",
+     "//components/no_state_prefetch/browser",
+     "//content/public/browser",
+diff --git a/chrome/browser/preloading/prefetch/no_state_prefetch/chrome_no_state_prefetch_contents_delegate.cc b/chrome/browser/preloading/prefetch/no_state_prefetch/chrome_no_state_prefetch_contents_delegate.cc
+--- a/chrome/browser/preloading/prefetch/no_state_prefetch/chrome_no_state_prefetch_contents_delegate.cc
++++ b/chrome/browser/preloading/prefetch/no_state_prefetch/chrome_no_state_prefetch_contents_delegate.cc
+@@ -5,9 +5,13 @@
+ #include "chrome/browser/preloading/prefetch/no_state_prefetch/chrome_no_state_prefetch_contents_delegate.h"
+ 
+ #include "build/build_config.h"
++#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/page_load_metrics/page_load_metrics_initialize.h"
+ #include "chrome/browser/preloading/prefetch/no_state_prefetch/no_state_prefetch_manager_factory.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/task_manager/web_contents_tags.h"
++#include "components/adblock/content/browser/adblock_webcontents_observer.h"
++#include "components/adblock/content/browser/factories/embedding_utils.h"
+ #include "components/no_state_prefetch/browser/no_state_prefetch_contents.h"
+ #include "components/no_state_prefetch/browser/no_state_prefetch_manager.h"
+ #include "content/public/browser/web_contents.h"
+@@ -40,6 +44,16 @@ void ChromeNoStatePrefetchContentsDelegate::OnNoStatePrefetchContentsCreated(
+     content::WebContents* web_contents) {
+   CHECK(web_contents, base::NotFatalUntil::M163);
+   InitializePageLoadMetricsForWebContents(web_contents);
++
++  Profile* profile =
++      Profile::FromBrowserContext(web_contents->GetBrowserContext());
++  auto* original_profile = profile->GetOriginalProfile();
++  adblock::EnsureBackgroundServicesStarted(original_profile);
++  adblock::RegisterAdblockWebContentObserver<
++      adblock::AdblockWebContentObserver>(
++      web_contents, original_profile,
++      HostContentSettingsMapFactory::GetForProfile(profile));
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   if (extensions::GetViewType(web_contents) ==
+       extensions::mojom::ViewType::kInvalid) {
+diff --git a/chrome/browser/preloading/prerender/BUILD.gn b/chrome/browser/preloading/prerender/BUILD.gn
+--- a/chrome/browser/preloading/prerender/BUILD.gn
++++ b/chrome/browser/preloading/prerender/BUILD.gn
+@@ -42,6 +42,7 @@ source_set("impl") {
+     "//chrome/browser:browser_features",
+     "//chrome/browser:chrome_content_browser_client",
+     "//chrome/browser/content_settings",
++    "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/headless",
+     "//chrome/browser/optimization_guide",
+     "//chrome/browser/page_load_metrics",
+@@ -53,6 +54,7 @@ source_set("impl") {
+     "//chrome/browser/task_manager",
+     "//chrome/browser/ui/browser_window",
+     "//chrome/common:chrome_features",
++    "//components/adblock/content:browser",
+     "//components/content_settings/browser",
+     "//components/optimization_guide/core:features",
+     "//components/page_load_metrics/browser",
+diff --git a/chrome/browser/preloading/prerender/prerender_web_contents_delegate.cc b/chrome/browser/preloading/prerender/prerender_web_contents_delegate.cc
+--- a/chrome/browser/preloading/prerender/prerender_web_contents_delegate.cc
++++ b/chrome/browser/preloading/prerender/prerender_web_contents_delegate.cc
+@@ -5,11 +5,15 @@
+ #include "chrome/browser/preloading/prerender/prerender_web_contents_delegate.h"
+ 
+ #include "build/build_config.h"
++#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/content_settings/page_specific_content_settings_delegate.h"
+ #include "chrome/browser/optimization_guide/optimization_guide_web_contents_observer.h"
+ #include "chrome/browser/page_load_metrics/page_load_metrics_initialize.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/subresource_filter/chrome_content_subresource_filter_web_contents_helper_factory.h"
+ #include "chrome/browser/task_manager/web_contents_tags.h"
++#include "components/adblock/content/browser/adblock_webcontents_observer.h"
++#include "components/adblock/content/browser/factories/embedding_utils.h"
+ #include "components/content_settings/browser/page_specific_content_settings.h"
+ #include "components/optimization_guide/core/optimization_guide_features.h"
+ #include "extensions/buildflags/buildflags.h"
+@@ -37,6 +41,16 @@ void PrerenderWebContentsDelegateImpl::PrerenderWebContentsCreated(
+         prerender_web_contents);
+   }
+   InitializePageLoadMetricsForWebContents(prerender_web_contents);
++
++  Profile* profile =
++      Profile::FromBrowserContext(prerender_web_contents->GetBrowserContext());
++  auto* original_profile = profile->GetOriginalProfile();
++  adblock::EnsureBackgroundServicesStarted(original_profile);
++  adblock::RegisterAdblockWebContentObserver<
++      adblock::AdblockWebContentObserver>(
++      prerender_web_contents, original_profile,
++      HostContentSettingsMapFactory::GetForProfile(profile));
++
+ #if BUILDFLAG(IS_ANDROID)
+   RequestDesktopSiteWebContentsObserverAndroid::CreateForWebContents(
+       prerender_web_contents);
+--

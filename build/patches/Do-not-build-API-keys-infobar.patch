@@ -1,0 +1,106 @@
+From: csagan5 <32685696+csagan5@users.noreply.github.com>
+Date: Fri, 23 Jul 2021 15:05:19 +0200
+Subject: Do not build API keys infobar
+
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+---
+ chrome/browser/ui/startup/BUILD.gn            |  2 --
+ chrome/browser/ui/startup/infobar_utils.cc    | 14 ----------
+ .../infobar_internals_handler.cc              | 27 +++----------------
+ 3 files changed, 3 insertions(+), 40 deletions(-)
+
+diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
+--- a/chrome/browser/ui/startup/BUILD.gn
++++ b/chrome/browser/ui/startup/BUILD.gn
+@@ -45,7 +45,6 @@ source_set("startup") {
+     sources += [
+       "automation_infobar_delegate.h",
+       "features.h",
+-      "google_api_keys_infobar_delegate.h",
+       "google_chrome_scheme_util.h",
+       "infobar_utils.h",
+       "launch_mode_recorder.h",
+@@ -197,7 +196,6 @@ source_set("impl") {
+     sources += [
+       "automation_infobar_delegate.cc",
+       "features.cc",
+-      "google_api_keys_infobar_delegate.cc",
+       "google_chrome_scheme_util.cc",
+       "infobar_utils.cc",
+       "launch_mode_recorder.cc",
+diff --git a/chrome/browser/ui/startup/infobar_utils.cc b/chrome/browser/ui/startup/infobar_utils.cc
+--- a/chrome/browser/ui/startup/infobar_utils.cc
++++ b/chrome/browser/ui/startup/infobar_utils.cc
+@@ -253,20 +253,6 @@ void AddInfoBarsIfNecessary(BrowserWindowInterface* browser,
+   infobars::ContentInfoBarManager* infobar_manager =
+       infobars::ContentInfoBarManager::FromWebContents(web_contents);
+ 
+-  if (!google_apis::HasAPIKeyConfigured()) {
+-    if (infobars::IsInfoBarMigrated(
+-            infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
+-      if (auto* manager =
+-              infobars::BrowserInfoBarManager::From(g_browser_process)) {
+-        manager->Show(
+-            tabs::TabInterface::GetFromContents(web_contents),
+-            infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE);
+-      }
+-    } else {
+-      GoogleApiKeysInfoBarDelegate::Create(infobar_manager);
+-    }
+-  }
+-
+   if (ObsoleteSystem::IsObsoleteNowOrSoon()) {
+     PrefService* local_state = g_browser_process->local_state();
+     if (!local_state ||
+diff --git a/chrome/browser/ui/webui/infobar_internals/infobar_internals_handler.cc b/chrome/browser/ui/webui/infobar_internals/infobar_internals_handler.cc
+--- a/chrome/browser/ui/webui/infobar_internals/infobar_internals_handler.cc
++++ b/chrome/browser/ui/webui/infobar_internals/infobar_internals_handler.cc
+@@ -41,7 +41,6 @@
+ #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
+ #include "chrome/browser/ui/startup/automation_infobar_delegate.h"
+ #include "chrome/browser/ui/startup/bad_flags_prompt.h"
+-#include "chrome/browser/ui/startup/google_api_keys_infobar_delegate.h"
+ #include "chrome/browser/ui/startup/obsolete_system_infobar_delegate.h"
+ #include "chrome/browser/ui/startup/oscryptasync_availability_infobar_delegate.h"
+ #include "chrome/browser/ui/tab_sharing/tab_sharing_infobar_delegate.h"
+@@ -330,10 +329,6 @@ void InfoBarInternalsHandler::GetInfoBars(GetInfoBarsCallback callback) {
+             "open a file selection dialog while the AllowFileSelectionDialogs "
+             "policy blocks them. This trigger shows the infobar.");
+ 
+-  add_entry(InfoBarType::kGoogleApiKeys, "Google API Keys",
+-            "The Google API Keys infobar warns users when Google API keys are "
+-            "missing. This trigger shows the infobar.");
+-
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   add_entry(InfoBarType::kIncognitoConnectability, "Incognito Connectability",
+             "The Incognito Connectability infobar is used to ask the user if "
+@@ -674,25 +669,9 @@ bool InfoBarInternalsHandler::PerformInfoBarActionInternal(
+       ChromeSelectFilePolicy(web_contents).SelectFileDenied();
+       return true;
+     }
+-    case InfoBarType::kGoogleApiKeys: {
+-      if (infobars::IsInfoBarMigrated(
+-              infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE)) {
+-        if (!browser_infobar_manager) {
+-          return false;
+-        }
+-        browser_infobar_manager->Show(
+-            bwi->GetActiveTabInterface(),
+-            infobars::InfoBarDelegate::GOOGLE_API_KEYS_INFOBAR_DELEGATE);
+-      } else {
+-        infobars::ContentInfoBarManager* infobar_manager =
+-            infobars::ContentInfoBarManager::FromWebContents(web_contents);
+-        if (!infobar_manager) {
+-          return false;
+-        }
+-        GoogleApiKeysInfoBarDelegate::Create(infobar_manager);
+-      }
+-      return true;
+-    }
++    case InfoBarType::kGoogleApiKeys:
++      // The Google API keys infobar is not built.
++      return false;
+     case InfoBarType::kIncognitoConnectability: {
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+       extensions::ExtensionRegistry* registry =
+--

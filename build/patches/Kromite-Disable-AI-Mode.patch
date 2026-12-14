@@ -1,0 +1,304 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 17:12:46 +0000
+Subject: Disable AI Mode
+
+Turn off by default the features around Google's AI Mode (AIM) and the
+AI APIs that sit beside it, on every platform. Each one can still be
+switched in chrome://flags. The idea comes from Vanadium, the GrapheneOS
+browser, which turns off the AI Mode entry point for third-party search
+engines and Glic.
+
+kAimEnabled, kAim3pEntrypoint and kGlic were already disabled, and the
+AimEligibilityService does nothing while kAimEnabled is off, so most of
+the AI Mode interface was already out of reach. This sets the other
+defaults to off as well, so that nothing starts again if kAimEnabled is
+ever turned back on.
+
+- aim-server-eligibility, aim-server-eligibility-include-client-locale
+  and aim-use-pec-api: disabled, with the other features of the
+  eligibility service that send a request to Google (on startup, on a
+  change of identity, after a navigation) or add data to it (client
+  country, full version list, search capabilities header, co-browse
+  user agent suffix).
+- webui-omnibox-aim-popup and the dynamic AI Mode button of the omnibox
+  and of the new tab page: disabled. omnibox-allow-ai-mode-matches and
+  omnibox-multimodal-input (Fusebox) too, the latter with its Java flag
+  read before the native library is loaded.
+- ntp-composebox and ntp-realbox-next: disabled. The new tab page keeps
+  the classic search box.
+- enable-lens-search-aim-m3: disabled. Lens does not hand its results
+  over to AI Mode.
+- contextual-tasks-side-panel: disabled on desktop. It started the AI
+  Mode side panel and a navigation throttle that sent google.com AI Mode
+  URLs to it.
+- enable-webmcp-testing (WebMCP), DeclarativeWebMCP and
+  WebMCPContinuations: disabled in a Cromite include for the Blink
+  features. Pages cannot use document.modelContext to give tools to AI
+  agents, and the origin trial is closed.
+- The in-product help of AI Mode, of the contextual search of the new
+  tab page, of the Lens icon of the omnibox popup ("Ask Google about
+  this page") and of Fusebox attachments: disabled.
+
+The features that only guard AI Mode, such as
+kOmniboxAimPopupRequireEligibility and
+kAimCoBrowseEligibilityCheckEnabled, stay enabled, as turning them off
+would let more through, and so do the features that only tune an
+interface that stays hidden. The prefs and policies (AIModeSettings,
+ThirdPartyAiChatSettings, SearchContentSharingSettings) are unchanged.
+
+Credit: Vanadium (GrapheneOS), whose patches "Disable Aim3pEntrypoint by
+default" and "Disable Glic features by default" were already followed
+in Kromite. Its patch "disable additional buttons below search bar in
+new tabs" is not needed: the composeplate of the new tab page depends on
+kAimEnabled and kAim3pEntrypoint, which are off.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../browser/ui/omnibox/omnibox_next_features.cc  |  3 +++
+ .../variations/composebox_fieldtrial.cc          |  4 ++++
+ components/contextual_tasks/public/features.cc   |  2 ++
+ .../public/feature_constants.cc                  |  5 +++++
+ components/lens/lens_features.cc                 |  3 +++
+ .../browser/aim_eligibility_service_features.cc  | 16 ++++++++++++++++
+ .../components/omnibox/OmniboxFeatures.java      |  2 +-
+ .../omnibox/common/omnibox_feature_configs.cc    |  2 ++
+ components/omnibox/common/omnibox_features.cc    |  2 ++
+ .../features_cc/Kromite-Disable-AI-Mode.inc      |  6 ++++++
+ 10 files changed, 44 insertions(+), 1 deletion(-)
+ create mode 100644 cromite_flags/third_party/blink/common/features_cc/Kromite-Disable-AI-Mode.inc
+
+diff --git a/chrome/browser/ui/omnibox/omnibox_next_features.cc b/chrome/browser/ui/omnibox/omnibox_next_features.cc
+--- a/chrome/browser/ui/omnibox/omnibox_next_features.cc
++++ b/chrome/browser/ui/omnibox/omnibox_next_features.cc
+@@ -52,6 +52,8 @@ BASE_FEATURE(kWebUIOmniboxPopup, ENABLED);
+ // If enabled, Omnibox popup will transition to AI-Mode with the compose-box
+ // panel taking up the whole of the popup, covering the location bar completely.
+ BASE_FEATURE(kWebUIOmniboxAimPopup, ENABLED);
++// Kromite: no AI Mode popup in the omnibox.
++SET_CROMITE_FEATURE_DISABLED(kWebUIOmniboxAimPopup);
+ 
+ // If enabled, the Omnibox Popup will enable a different UI state when on a
+ // webpage.
+@@ -212,6 +214,7 @@ BASE_FEATURE(kEnergyEffectInOmnibox, ENABLED);
+ 
+ // If enabled, the Ai Mode button will be dynamically shown in the omnibox.
+ BASE_FEATURE(kWebUIOmniboxDynamicAiModeButton, ENABLED);
++SET_CROMITE_FEATURE_DISABLED(kWebUIOmniboxDynamicAiModeButton);
+ 
+ // If enabled, prevents closing the AIM popup while file chooser is open.
+ // Disabled due to focus restoration and popup deactivation issues.
+diff --git a/chrome/browser/ui/webui/new_tab_page/composebox/variations/composebox_fieldtrial.cc b/chrome/browser/ui/webui/new_tab_page/composebox/variations/composebox_fieldtrial.cc
+--- a/chrome/browser/ui/webui/new_tab_page/composebox/variations/composebox_fieldtrial.cc
++++ b/chrome/browser/ui/webui/new_tab_page/composebox/variations/composebox_fieldtrial.cc
+@@ -166,6 +166,8 @@ CreateQueryControllerConfigParams() {
+ }
+ 
+ BASE_FEATURE(kNtpComposebox, base::FEATURE_ENABLED_BY_DEFAULT);
++// Kromite: no AI Mode composebox on the new tab page.
++SET_CROMITE_FEATURE_DISABLED(kNtpComposebox);
+ 
+ const base::FeatureParam<std::string> kConfigParam(&kNtpComposebox,
+                                                    "NtpComposeboxConfigParam",
+@@ -252,6 +254,7 @@ bool IsNtpRealboxNextEnabled(Profile* profile) {
+ }
+ 
+ BASE_FEATURE(kNtpRealboxNext, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kNtpRealboxNext);
+ 
+ const base::FeatureParam<PlaceholderText>::Option kSteadyPlaceholderOptions[] =
+     {
+@@ -272,6 +275,7 @@ const base::FeatureParam<bool> kMultiLineEnabled(&kNtpRealboxNext,
+ BASE_FEATURE(kNtpRealboxCyclingPlaceholders, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kNtpRealboxDynamicAiModeButton, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kNtpRealboxDynamicAiModeButton);
+ 
+ BASE_FEATURE(kNtpRealboxDynamicAiModeButtonPreventEarlyPaint,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/contextual_tasks/public/features.cc b/components/contextual_tasks/public/features.cc
+--- a/components/contextual_tasks/public/features.cc
++++ b/components/contextual_tasks/public/features.cc
+@@ -49,6 +49,8 @@ BASE_FEATURE(kContextualTasksSidePanel,
+              base::FEATURE_ENABLED_BY_DEFAULT
+ #endif
+ );
++// Kromite: no AI Mode side panel and no interception of AI Mode URLs.
++SET_CROMITE_FEATURE_DISABLED(kContextualTasksSidePanel);
+ 
+ // Aligns the contextual tasks side panel to the right hand side by default.
+ BASE_FEATURE(kContextualTasksSidePanelDefaultRight,
+diff --git a/components/feature_engagement/public/feature_constants.cc b/components/feature_engagement/public/feature_constants.cc
+--- a/components/feature_engagement/public/feature_constants.cc
++++ b/components/feature_engagement/public/feature_constants.cc
+@@ -80,6 +80,7 @@ BASE_FEATURE(kIPHDesktopCustomizeChromeAutoOpenFeature,
+ BASE_FEATURE(kIPHDesktopRealboxContextualSearchFeature,
+              "IPH_DesktopRealboxContextualSearchFeature",
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kIPHDesktopRealboxContextualSearchFeature);
+ BASE_FEATURE(kIPHDictationFeature,
+              "IPH_Dictation",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+@@ -183,6 +184,7 @@ const base::FeatureParam<base::TimeDelta> kIPHLensOverlayDelayTime{
+ BASE_FEATURE(kIPHOmniboxAskGLensIconFeature,
+              "IPH_OmniboxAskGLensIcon",
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kIPHOmniboxAskGLensIconFeature);
+ BASE_FEATURE(kIPHOmniboxEverywhereLensPromoFeature,
+              "IPH_OmniboxEverywhereLensPromo",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+@@ -430,9 +432,11 @@ BASE_FEATURE(kIPHAdaptiveButtonInTopToolbarCustomizationPageSummaryWebFeature,
+ BASE_FEATURE(kIPHAdaptiveButtonInTopToolbarCustomizationPageSummaryPdfFeature,
+              "IPH_AdaptiveButtonInTopToolbarCustomization_PageSummary_Pdf",
+              base::FEATURE_DISABLED_BY_DEFAULT);
++// Kromite: no in-product help for AI Mode.
+ BASE_FEATURE(kIPHAimActivationHint,
+              "IPH_AimActivationHint",
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kIPHAimActivationHint);
+ BASE_FEATURE(kIPH_AndroidTipsOptInPromo, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kIPH_AppLanguagePromo, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kIPH_ArchivedTabsAutoDeletePromo,
+@@ -579,6 +583,7 @@ BASE_FEATURE(kIPHFeedCardMenuFeature,
+ BASE_FEATURE(kIPHFuseboxAttachmentFeature,
+              "IPH_FuseboxAttachment",
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kIPHFuseboxAttachmentFeature);
+ BASE_FEATURE(kIPHFuseboxPlusButtonHintFeature,
+              "IPH_FuseboxPlusButtonHint",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/lens/lens_features.cc b/components/lens/lens_features.cc
+--- a/components/lens/lens_features.cc
++++ b/components/lens/lens_features.cc
+@@ -93,6 +93,9 @@ BASE_FEATURE(kLensSearchNotFoundOnPageToast,
+ 
+ BASE_FEATURE(kLensSearchAimM3, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kLensSearchAimM3EnUs, base::FEATURE_ENABLED_BY_DEFAULT);
++// Kromite: Lens does not hand its results over to AI Mode.
++SET_CROMITE_FEATURE_DISABLED(kLensSearchAimM3);
++SET_CROMITE_FEATURE_DISABLED(kLensSearchAimM3EnUs);
+ BASE_FEATURE(kLensSearchAimM3UseAimEligibility,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+diff --git a/components/omnibox/browser/aim_eligibility_service_features.cc b/components/omnibox/browser/aim_eligibility_service_features.cc
+--- a/components/omnibox/browser/aim_eligibility_service_features.cc
++++ b/components/omnibox/browser/aim_eligibility_service_features.cc
+@@ -11,7 +11,12 @@ namespace omnibox {
+ BASE_FEATURE(kAimEnabled, base::FEATURE_ENABLED_BY_DEFAULT);
+ SET_CROMITE_FEATURE_DISABLED(kAimEnabled); // Disable AI Mode starter pack
+ 
++// Kromite: AI Mode is off (kAimEnabled), so the service never asks Google.
++// The features below that start a request, add data to it or switch the
++// PEC API on are off as well. The guards (...CheckEnabled, debounce,
++// identity improvements) are left as they are.
+ BASE_FEATURE(kAimServerEligibilityEnabled, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerEligibilityEnabled);
+ 
+ BASE_FEATURE(kAimCoBrowseEligibilityCheckEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+@@ -20,15 +25,21 @@ BASE_FEATURE(kAimFuseboxEligibilityCheckEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kAimUrlNavigationFetchEnabled, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimUrlNavigationFetchEnabled);
+ 
+ BASE_FEATURE(kAimServerEligibilitySendCoBrowseUserAgentSuffixEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(
++    kAimServerEligibilitySendCoBrowseUserAgentSuffixEnabled);
+ 
+ BASE_FEATURE(kAimServerEligibilitySendFullVersionListEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerEligibilitySendFullVersionListEnabled);
+ 
+ BASE_FEATURE(kAimServerEligibilitySendSearchCapabilitiesHeaderEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(
++    kAimServerEligibilitySendSearchCapabilitiesHeaderEnabled);
+ 
+ BASE_FEATURE(kAimServerEligibilityCustomRetryPolicyEnabled,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+@@ -38,12 +49,14 @@ BASE_FEATURE(kAimServerEligibilityForPrimaryAccountEnabled,
+ 
+ BASE_FEATURE(kAimServerRequestOnStartupEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerRequestOnStartupEnabled);
+ 
+ BASE_FEATURE(kAimStartupRequestDelayedUntilNetworkAvailableEnabled,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kAimServerRequestOnIdentityChangeEnabled,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerRequestOnIdentityChangeEnabled);
+ const base::FeatureParam<bool> kRequestOnCookieJarChanges{
+     &kAimServerRequestOnIdentityChangeEnabled, "request_on_cookie_jar_changes",
+     false};
+@@ -52,11 +65,13 @@ const base::FeatureParam<bool> kRequestOnPrimaryAccountChanges{
+     "request_on_primary_account_changes", true};
+ 
+ BASE_FEATURE(kAimUsePecApi, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimUsePecApi);
+ 
+ BASE_FEATURE(kAimUseSearchboxConfigIconIds, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kAimServerEligibilityIncludeClientLocale,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerEligibilityIncludeClientLocale);
+ 
+ constexpr base::FeatureParam<AimServerEligibilityIncludeClientLocaleMode>::
+     Option kAimServerEligibilityIncludeClientLocaleModeOptions[] = {
+@@ -75,6 +90,7 @@ const base::FeatureParam<AimServerEligibilityIncludeClientLocaleMode>
+ 
+ BASE_FEATURE(kAimServerEligibilityIncludeClientCountry,
+              base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kAimServerEligibilityIncludeClientCountry);
+ 
+ BASE_FEATURE(kAimEligibilityForceUsCountryCode,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java b/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
+--- a/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
++++ b/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
+@@ -169,7 +169,7 @@ public class OmniboxFeatures {
+                     FeatureState.ENABLED_IN_PROD);
+ 
+     private static final CachedFlag sOmniboxMultimodalInput =
+-            newFlag(OmniboxFeatureList.OMNIBOX_MULTIMODAL_INPUT, FeatureState.ENABLED_IN_PROD);
++            newFlag(OmniboxFeatureList.OMNIBOX_MULTIMODAL_INPUT, FeatureState.ENABLED_IN_TEST);
+ 
+     public static final CachedFlag sOmniboxFuseboxPopupVariations =
+             newFlag(
+diff --git a/components/omnibox/common/omnibox_feature_configs.cc b/components/omnibox/common/omnibox_feature_configs.cc
+--- a/components/omnibox/common/omnibox_feature_configs.cc
++++ b/components/omnibox/common/omnibox_feature_configs.cc
+@@ -50,6 +50,8 @@ CalcProvider::CalcProvider() {
+ BASE_FEATURE(AiMode::kAllowAiModeMatches,
+              "AllowAiModeMatches",
+              base::FEATURE_ENABLED_BY_DEFAULT);
++// Kromite: no AI Mode matches in the omnibox.
++SET_CROMITE_FEATURE_DISABLED_W_NAMESPACE(AiMode, kAllowAiModeMatches);
+ BASE_FEATURE(AiMode::kAiModeEligibility,
+              "kAiModeEligibility",
+              base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/components/omnibox/common/omnibox_features.cc b/components/omnibox/common/omnibox_features.cc
+--- a/components/omnibox/common/omnibox_features.cc
++++ b/components/omnibox/common/omnibox_features.cc
+@@ -192,6 +192,8 @@ const base::FeatureParam<bool> kShowRhsAimHint{&kDynamicAimSubmit,
+ 
+ // When enabled, the multimodal input button is shown in the Omnibox.
+ BASE_FEATURE(kOmniboxMultimodalInput, ENABLED);
++// Kromite: the multimodal input (Fusebox) only sends files to AI Mode.
++SET_CROMITE_FEATURE_DISABLED(kOmniboxMultimodalInput);
+ 
+ // Enables popup variations (e.g. accordion menu) for mobile Fusebox.
+ BASE_FEATURE(kOmniboxFuseboxPopupVariations, DISABLED);
+diff --git a/cromite_flags/third_party/blink/common/features_cc/Kromite-Disable-AI-Mode.inc b/cromite_flags/third_party/blink/common/features_cc/Kromite-Disable-AI-Mode.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/third_party/blink/common/features_cc/Kromite-Disable-AI-Mode.inc
+@@ -0,0 +1,6 @@
++// Kromite: no WebMCP (document.modelContext), the web API through which
++// pages expose tools to AI agents. kWebMCP also closes the origin trial
++// and, because it is overridden, the runtime features that copy it.
++SET_CROMITE_FEATURE_DISABLED(kWebMCP);
++SET_CROMITE_FEATURE_DISABLED(kDeclarativeWebMCP);
++SET_CROMITE_FEATURE_DISABLED(kWebMCPContinuations);
+--

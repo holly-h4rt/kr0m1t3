@@ -1,0 +1,330 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:35:16 +0000
+Subject: Add noise to shapeText
+
+canvas.shapeText() (ExtendedTextMetrics, available through an origin trial)
+returns text metrics that did not receive the measureText() noise of
+Multiple-fingerprinting-mitigations.
+
+The ShapedText returned by shapeText() now keeps the same per-document noise
+factor as measureText() (Document::GetNoiseFactorX(), same runtime feature
+FingerprintingCanvasMeasureTextNoise and the same chrome://flags entry).
+All the values derived from the glyphs that are exposed to script are scaled
+by it: ShapedText.width, positionToAdvance(), selectionRects(),
+actualBoundingBox(), GlyphRun x/y/width and GlyphRun.textMetrics(), and the
+TextCluster x/y of getTextClusters(). The input of advanceToPosition() and
+TextMetrics.getIndexFromOffset() is divided by it, so that hit testing stays
+consistent with the noised values.
+The extended methods of the TextMetrics returned by measureText() are covered
+too, since they use the same ShapedText.
+
+The internal state is not scaled: drawing with fillGlyphRun() and
+fillTextCluster() is unchanged.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../Multiple-fingerprinting-mitigations.inc   |  4 +--
+ .../renderer/core/html/canvas/glyph_run.cc    |  5 ++-
+ .../renderer/core/html/canvas/glyph_run.h     | 13 ++++++--
+ .../renderer/core/html/canvas/shaped_text.cc  | 22 ++++++++++---
+ .../renderer/core/html/canvas/shaped_text.h   | 14 ++++++++-
+ .../renderer/core/html/canvas/text_cluster.cc |  3 +-
+ .../renderer/core/html/canvas/text_cluster.h  | 10 ++++--
+ .../renderer/core/html/canvas/text_metrics.cc |  2 +-
+ .../renderer/core/html/canvas/text_metrics.h  |  2 ++
+ .../canvas2d/base_rendering_context_2d.cc     | 31 ++++++++++++++-----
+ 10 files changed, 84 insertions(+), 22 deletions(-)
+
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/Multiple-fingerprinting-mitigations.inc b/cromite_flags/chrome/browser/about_flags_cc/Multiple-fingerprinting-mitigations.inc
+--- a/cromite_flags/chrome/browser/about_flags_cc/Multiple-fingerprinting-mitigations.inc
++++ b/cromite_flags/chrome/browser/about_flags_cc/Multiple-fingerprinting-mitigations.inc
+@@ -5,8 +5,8 @@
+      "Slightly modifies at most 20 pixels in Canvas image data extracted via JS APIs",
+      kOsAll, SINGLE_DISABLE_VALUE_TYPE(switches::kFingerprintingCanvasImageDataNoise)},
+     {"fingerprinting-canvas-measuretext-noise",
+-     "Disable Canvas::measureText() fingerprint deception",
+-     "Scale the output values of Canvas::measureText() with a randomly selected factor in the range -0.0003% to 0.0003%, which are recomputed on every document initialization.",
++     "Disable Canvas::measureText() and shapeText() fingerprint deception",
++     "Scale the output values of Canvas::measureText() and Canvas::shapeText() with a randomly selected factor in the range -0.0003% to 0.0003%, which are recomputed on every document initialization.",
+      kOsAll, SINGLE_DISABLE_VALUE_TYPE(switches::kFingerprintingCanvasMeasureTextNoise)},
+ 
+ #endif
+diff --git a/third_party/blink/renderer/core/html/canvas/glyph_run.cc b/third_party/blink/renderer/core/html/canvas/glyph_run.cc
+--- a/third_party/blink/renderer/core/html/canvas/glyph_run.cc
++++ b/third_party/blink/renderer/core/html/canvas/glyph_run.cc
+@@ -22,12 +22,15 @@ GlyphRun::GlyphRun(unsigned start,
+       y_(y),
+       width_(width),
+       shaped_text_(shaped_text),
+-      font_data_(font_data) {}
++      font_data_(font_data),
++      noise_factor_(shaped_text.NoiseFactor()) {}
+ 
+ TextMetrics* GlyphRun::textMetrics() {
+   if (!text_metrics_) {
+     text_metrics_ = MakeGarbageCollected<TextMetrics>(
+         *shaped_text_, start_, end_, x_, width_, font_data_.Get());
++    // Same fingerprinting noise as measureText().
++    text_metrics_->Shuffle(noise_factor_);
+   }
+   return text_metrics_.Get();
+ }
+diff --git a/third_party/blink/renderer/core/html/canvas/glyph_run.h b/third_party/blink/renderer/core/html/canvas/glyph_run.h
+--- a/third_party/blink/renderer/core/html/canvas/glyph_run.h
++++ b/third_party/blink/renderer/core/html/canvas/glyph_run.h
+@@ -36,9 +36,15 @@ class CORE_EXPORT GlyphRun final : public ScriptWrappable {
+ 
+   unsigned start() const { return start_; }
+   unsigned end() const { return end_; }
+-  double x() const { return x_; }
+-  double y() const { return y_; }
+-  double width() const { return width_; }
++  // Scaled by the fingerprinting noise factor of the ShapedText, see
++  // ShapedText::Shuffle().
++  double x() const { return x_ * noise_factor_; }
++  double y() const { return y_ * noise_factor_; }
++  double width() const { return width_ * noise_factor_; }
++
++  // The unscaled position, for drawing.
++  double UnnoisedX() const { return x_; }
++  double UnnoisedY() const { return y_; }
+ 
+   TextMetrics* textMetrics();
+ 
+@@ -56,6 +62,7 @@ class CORE_EXPORT GlyphRun final : public ScriptWrappable {
+   const Member<ShapedText> shaped_text_;
+   const Member<const SimpleFontData> font_data_;
+   Member<TextMetrics> text_metrics_;
++  const double noise_factor_ = 1.0;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/html/canvas/shaped_text.cc b/third_party/blink/renderer/core/html/canvas/shaped_text.cc
+--- a/third_party/blink/renderer/core/html/canvas/shaped_text.cc
++++ b/third_party/blink/renderer/core/html/canvas/shaped_text.cc
+@@ -427,6 +427,15 @@ const HeapVector<Member<DOMRectReadOnly>> ShapedText::selectionRects(
+       }
+     }
+   }
++
++  // Fingerprinting noise, applied after merging the rects.
++  if (noise_factor_ != 1.0) {
++    for (auto& rect : selection_rects) {
++      rect = DOMRectReadOnly::Create(
++          rect->x() * noise_factor_, rect->y() * noise_factor_,
++          rect->width() * noise_factor_, rect->height() * noise_factor_);
++    }
++  }
+   return selection_rects;
+ }
+ 
+@@ -490,7 +499,11 @@ DOMRectReadOnly* ShapedText::actualBoundingBox(
+ 
+   gfx::RectF bounding_box = ComputeGlyphBoundsForRange(start, end);
+   bounding_box.Offset(-text_align_dx_, baseline_y_);
+-  return DOMRectReadOnly::FromRectF(bounding_box);
++  // Fingerprinting noise.
++  return DOMRectReadOnly::Create(bounding_box.x() * noise_factor_,
++                                 bounding_box.y() * noise_factor_,
++                                 bounding_box.width() * noise_factor_,
++                                 bounding_box.height() * noise_factor_);
+ }
+ 
+ HeapVector<ShapedText::ClusterData> ShapedText::CollectClustersForRange(
+@@ -641,7 +654,8 @@ unsigned ShapedText::advanceToPosition(double x) {
+   // x is visual direction from the alignment point, regardless of the text
+   // direction. Note x can be negative, to enable positions to the left of the
+   // alignment point.
+-  float target_x = text_align_dx_ + x;
++  // `x` is in the noised coordinates exposed to script (see Shuffle()).
++  float target_x = text_align_dx_ + x / noise_factor_;
+ 
+   // If to the left (or right), clamp to the left (or right) point
+   if (target_x <= 0) {
+@@ -694,10 +708,10 @@ double ShapedText::positionToAdvance(uint32_t position,
+                   position < run_end_index ? AdjustMidCluster::kToStart
+                                            : AdjustMidCluster::kToEnd) +
+               run_with_offset.x_position_;
+-    return x - text_align_dx_;
++    return (x - text_align_dx_) * noise_factor_;
+   }
+ 
+-  return -text_align_dx_;
++  return -text_align_dx_ * noise_factor_;
+ }
+ 
+ unsigned ShapedText::CorrectForMixedBidi(
+diff --git a/third_party/blink/renderer/core/html/canvas/shaped_text.h b/third_party/blink/renderer/core/html/canvas/shaped_text.h
+--- a/third_party/blink/renderer/core/html/canvas/shaped_text.h
++++ b/third_party/blink/renderer/core/html/canvas/shaped_text.h
+@@ -40,7 +40,10 @@ class CORE_EXPORT ShapedText final : public ScriptWrappable {
+              const String& text,
+              PlainTextPainter& text_painter);
+ 
+-  double width() const { return width_; }
++  // The values exposed to script (width, positions, advances and rects) are
++  // scaled by the measureText() fingerprinting noise factor, see Shuffle().
++  // The internal state, used for drawing, is not scaled.
++  double width() const { return width_ * noise_factor_; }
+ 
+   // Converts between a horizontal offset from the alignment point and a
+   // caret position (a code unit index) in the text.
+@@ -135,6 +138,12 @@ class CORE_EXPORT ShapedText final : public ScriptWrappable {
+   // using fallback fonts.
+   float BaselineY() const { return baseline_y_; }
+   const gfx::RectF& GlyphBounds() const { return glyph_bounds_; }
++  double UnnoisedWidth() const { return width_; }
++
++  // Scales the values exposed to script by `factor`, the same noise factor as
++  // TextMetrics::Shuffle() in measureText().
++  void Shuffle(const double factor) { noise_factor_ = factor; }
++  double NoiseFactor() const { return noise_factor_; }
+ 
+   void Trace(Visitor*) const override;
+ 
+@@ -177,6 +186,9 @@ class CORE_EXPORT ShapedText final : public ScriptWrappable {
+       V8CanvasTextBaseline::Enum::kAlphabetic;
+ 
+   HeapVector<RunWithOffset> runs_with_offset_;
++
++  // Fingerprinting noise factor, see Shuffle().
++  double noise_factor_ = 1.0;
+ };
+ 
+ template <>
+diff --git a/third_party/blink/renderer/core/html/canvas/text_cluster.cc b/third_party/blink/renderer/core/html/canvas/text_cluster.cc
+--- a/third_party/blink/renderer/core/html/canvas/text_cluster.cc
++++ b/third_party/blink/renderer/core/html/canvas/text_cluster.cc
+@@ -22,7 +22,8 @@ TextCluster::TextCluster(const String& text,
+       end_(end),
+       align_(align),
+       baseline_(baseline),
+-      text_metrics_(text_metrics) {}
++      text_metrics_(text_metrics),
++      noise_factor_(text_metrics.NoiseFactor()) {}
+ 
+ TextCluster* TextCluster::Create(const String& text,
+                                  double x,
+diff --git a/third_party/blink/renderer/core/html/canvas/text_cluster.h b/third_party/blink/renderer/core/html/canvas/text_cluster.h
+--- a/third_party/blink/renderer/core/html/canvas/text_cluster.h
++++ b/third_party/blink/renderer/core/html/canvas/text_cluster.h
+@@ -39,8 +39,13 @@ class CORE_EXPORT TextCluster final : public ScriptWrappable {
+                              TextMetrics& text_metrics);
+ 
+   const String& text() const { return text_; }
+-  double x() const { return x_; }
+-  double y() const { return y_; }
++  // Scaled by the fingerprinting noise factor of the ShapedText, see
++  // ShapedText::Shuffle().
++  double x() const { return x_ * noise_factor_; }
++  double y() const { return y_ * noise_factor_; }
++  // The unscaled position, for drawing.
++  double UnnoisedX() const { return x_; }
++  double UnnoisedY() const { return y_; }
+   unsigned start() const { return start_; }
+   unsigned end() const { return end_; }
+   V8CanvasTextAlign align() const { return V8CanvasTextAlign(align_); }
+@@ -63,6 +68,7 @@ class CORE_EXPORT TextCluster final : public ScriptWrappable {
+   const V8CanvasTextAlign::Enum align_;
+   const V8CanvasTextBaseline::Enum baseline_;
+   const Member<TextMetrics> text_metrics_;
++  const double noise_factor_ = 1.0;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/core/html/canvas/text_metrics.cc b/third_party/blink/renderer/core/html/canvas/text_metrics.cc
+--- a/third_party/blink/renderer/core/html/canvas/text_metrics.cc
++++ b/third_party/blink/renderer/core/html/canvas/text_metrics.cc
+@@ -106,7 +106,7 @@ void TextMetrics::InitFromShapedText() {
+     return;
+   }
+ 
+-  width_ = shaped_text_->width();
++  width_ = shaped_text_->UnnoisedWidth();
+   const gfx::RectF& glyph_bounds = shaped_text_->GlyphBounds();
+   const float text_align_dx = shaped_text_->TextAlignDx();
+ 
+diff --git a/third_party/blink/renderer/core/html/canvas/text_metrics.h b/third_party/blink/renderer/core/html/canvas/text_metrics.h
+--- a/third_party/blink/renderer/core/html/canvas/text_metrics.h
++++ b/third_party/blink/renderer/core/html/canvas/text_metrics.h
+@@ -100,6 +100,8 @@ class CORE_EXPORT TextMetrics final : public ScriptWrappable {
+       const TextClusterOptions* options);
+ 
+   const Font* GetFont() const { return shaped_text_->GetFont(); }
++  // Fingerprinting noise factor of the ShapedText, see ShapedText::Shuffle().
++  double NoiseFactor() const { return shaped_text_->NoiseFactor(); }
+ 
+   void Trace(Visitor*) const override;
+ 
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -1946,8 +1946,8 @@ void BaseRenderingContext2D::fillTextCluster(
+   V8CanvasTextAlign::Enum cluster_align = text_cluster->align().AsEnum();
+   V8CanvasTextBaseline::Enum cluster_baseline =
+       text_cluster->baseline().AsEnum();
+-  double cluster_x = text_cluster->x();
+-  double cluster_y = text_cluster->y();
++  double cluster_x = text_cluster->UnnoisedX();
++  double cluster_y = text_cluster->UnnoisedY();
+   if (cluster_options != nullptr) {
+     if (cluster_options->hasX()) {
+       cluster_x = cluster_options->x();
+@@ -2002,8 +2002,8 @@ void BaseRenderingContext2D::strokeTextCluster(
+   V8CanvasTextAlign::Enum cluster_align = text_cluster->align().AsEnum();
+   V8CanvasTextBaseline::Enum cluster_baseline =
+       text_cluster->baseline().AsEnum();
+-  double cluster_x = text_cluster->x();
+-  double cluster_y = text_cluster->y();
++  double cluster_x = text_cluster->UnnoisedX();
++  double cluster_y = text_cluster->UnnoisedY();
+   if (cluster_options != nullptr) {
+     if (cluster_options->hasX()) {
+       cluster_x = cluster_options->x();
+@@ -2032,7 +2032,8 @@ void BaseRenderingContext2D::fillGlyphRun(const GlyphRun* glyph_run,
+   ShapedText* shaped_text = glyph_run->GetShapedText();
+   DCHECK(shaped_text);
+   DrawTextInternal(
+-      shaped_text->GetText(), glyph_run->x() + x, glyph_run->y() + y,
++      shaped_text->GetText(), glyph_run->UnnoisedX() + x,
++      glyph_run->UnnoisedY() + y,
+       CanvasRenderingContext2DState::kFillPaintType,
+       V8CanvasTextAlign::Enum::kLeft, shaped_text->ContextTextBaseline(),
+       glyph_run->start(), glyph_run->end(), nullptr, shaped_text->GetFont(),
+@@ -2046,7 +2047,8 @@ void BaseRenderingContext2D::strokeGlyphRun(const GlyphRun* glyph_run,
+   ShapedText* shaped_text = glyph_run->GetShapedText();
+   DCHECK(shaped_text);
+   DrawTextInternal(
+-      shaped_text->GetText(), glyph_run->x() + x, glyph_run->y() + y,
++      shaped_text->GetText(), glyph_run->UnnoisedX() + x,
++      glyph_run->UnnoisedY() + y,
+       CanvasRenderingContext2DState::kStrokePaintType,
+       V8CanvasTextAlign::Enum::kLeft, shaped_text->ContextTextBaseline(),
+       glyph_run->start(), glyph_run->end(), nullptr, shaped_text->GetFont(),
+@@ -2299,9 +2301,24 @@ ShapedText* BaseRenderingContext2D::shapeText(const String& text) {
+   TextDirection direction =
+       ToTextDirection(state.GetDirection(), host, computed_style);
+ 
+-  return MakeGarbageCollected<ShapedText>(
++  auto* shaped_text = MakeGarbageCollected<ShapedText>(
+       font, direction, state.GetTextBaseline(), state.GetTextAlign(), text,
+       host->GetPlainTextPainter());
++  // Scale the shaped text metrics if enabled, with the same noise factor as
++  // measureText()
++  if (RuntimeEnabledFeatures::FingerprintingCanvasMeasureTextNoiseEnabled()) {
++    if (canvas) {
++      shaped_text->Shuffle(canvas->GetDocument().GetNoiseFactorX());
++    } else if (HostAsOffscreenCanvas()) {
++      ExecutionContext* execution_context = GetTopExecutionContext();
++      if (auto* window = DynamicTo<LocalDOMWindow>(execution_context)) {
++        if (Document* document = window->document()) {
++          shaped_text->Shuffle(document->GetNoiseFactorX());
++        }
++      }
++    }
++  }
++  return shaped_text;
+ }
+ 
+ String BaseRenderingContext2D::lang() const {
+--

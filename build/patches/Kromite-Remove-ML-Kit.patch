@@ -1,0 +1,42 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:37:14 +0000
+Subject: Remove ML Kit integration
+
+Chromium 159 adds a hand-written mlkit_java group (ML Kit common,
+GenAI common and GenAI prompt, Google Play services based) in
+third_party/android_deps/overrides.gni. Its prebuilt targets are
+already removed by Remove-binary-blob-integrations, so the group
+pointed to missing targets.
+
+Remove the group. Its only users, in services/on_device_model, are
+behind use_mlkit_for_aicore, which stays false (as Cromite forced it
+in previous versions).
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ third_party/android_deps/overrides.gni | 13 -------------
+ 1 file changed, 13 deletions(-)
+
+diff --git a/third_party/android_deps/overrides.gni b/third_party/android_deps/overrides.gni
+--- a/third_party/android_deps/overrides.gni
++++ b/third_party/android_deps/overrides.gni
+@@ -109,18 +109,5 @@ template("define_override_android_deps_targets") {
+         ]
+       }
+     }
+-
+-    java_group("mlkit_java") {
+-      preferred_dep = true
+-      if (defined(mlkit_target)) {
+-        deps = [ mlkit_target ]
+-      } else {
+-        deps = [
+-          ":com_google_mlkit_common_java",
+-          ":com_google_mlkit_genai_common_java",
+-          ":com_google_mlkit_genai_prompt_java",
+-        ]
+-      }
+-    }
+   }
+ }
+--

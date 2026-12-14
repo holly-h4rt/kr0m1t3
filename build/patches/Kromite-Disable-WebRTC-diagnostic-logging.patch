@@ -1,0 +1,52 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:40:38 +0000
+Subject: Disable WebRTC diagnostic logging
+
+Disable WebRTC diagnostic logging (RTCDiagnosticLogging), which Chromium 159
+enables by default on desktop: RTCPeerConnection.startDiagnosticLogging(),
+stopDiagnosticLogging() and cancelDiagnosticLogging().
+
+It lets a page ask the browser to collect and upload WebRTC logs. Cromite
+already turns WebRTC text log collection off by default (see
+ungoogled-chromium: Disable webRTC log uploader), this removes the API too.
+
+The browser side (RTCLoggingDispatcher) checks the same base feature, so it
+stays inert as well. The runtime feature goes back to experimental, as in
+Chromium 153. A new chrome://flags entry, webrtc-diagnostic-logging, enables
+it again.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../Kromite-Disable-WebRTC-diagnostic-logging.inc      | 10 ++++++++++
+ .../renderer/platform/runtime_enabled_features.json5   |  2 +-
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+ create mode 100644 cromite_flags/chrome/browser/about_flags_cc/Kromite-Disable-WebRTC-diagnostic-logging.inc
+
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/Kromite-Disable-WebRTC-diagnostic-logging.inc b/cromite_flags/chrome/browser/about_flags_cc/Kromite-Disable-WebRTC-diagnostic-logging.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/about_flags_cc/Kromite-Disable-WebRTC-diagnostic-logging.inc
+@@ -0,0 +1,10 @@
++#ifdef FLAG_SECTION
++
++    {"webrtc-diagnostic-logging",
++     "Enable WebRTC diagnostic logging",
++     "Enables RTCPeerConnection.startDiagnosticLogging(), which lets a page ask "
++     "for a WebRTC log to be collected and uploaded when the policies allow it.",
++     kOsDesktop,
++     FEATURE_VALUE_TYPE(blink::features::kRTCDiagnosticLogging)},
++
++#endif
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -5746,7 +5746,7 @@
+     {
+       name: "RTCDiagnosticLogging",
+       origin_trial_feature_name: "RTCDiagnosticLogging",
+-      status: {"Android": "", "default": "stable"},
++      status: {"Android": "", "default": "experimental"}, // disabled by default, see webrtc-diagnostic-logging flag
+     },
+     {
+       name: "RTCEncodedAudioFrameConstructor",
+--

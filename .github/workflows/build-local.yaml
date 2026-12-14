@@ -1,0 +1,63 @@
+name: Build Kromite (maintainer's machine)
+
+# Builds Kromite on the maintainer's own machine, through a self-hosted runner
+# (label kromite-local) that is only started by hand when a build is wanted.
+# The build environment (Chromium 159 source tree, toolchains, build
+# containers) lives on that machine, outside this repository: the runner
+# provides the build script through the KROMITE_CI_BUILD variable.
+#
+# Safety, since this is a public repository:
+# - this workflow can only be started by hand (workflow_dispatch), by the
+#   repository owner;
+# - workflows from fork pull requests need the owner's approval before they
+#   run (repository setting);
+# - actions are pinned to full commit SHAs;
+# - the Android APK is signed with Chromium's debug key here; the release
+#   signature is applied offline by the maintainer.
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Targets to build'
+        type: choice
+        options:
+          - both
+          - linux
+          - android
+        default: both
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kromite-local-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'askanen/kromite' && github.actor == 'askanen'
+    runs-on: kromite-local
+    timeout-minutes: 1440
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          test -n "$KROMITE_CI_BUILD" || { echo "KROMITE_CI_BUILD is not set on this runner"; exit 1; }
+          bash "$KROMITE_CI_BUILD" "$GITHUB_WORKSPACE" "$TARGETS" "$RUNNER_TEMP/kromite-artifacts"
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kromite-${{ inputs.targets }}-${{ github.sha }}
+          path: ${{ runner.temp }}/kromite-artifacts/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error

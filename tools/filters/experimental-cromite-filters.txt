@@ -1,0 +1,19 @@
+[Adblock Plus 2.0]
+! Title: Kromite experimental filters
+! Expires: 2 days
+! Version: 20261211
+! *** abp-filters-anti-cv:distribution/abp-filters-partners.txt ***
+! Filters to be used by distribution partners
+! #CV-782
+www.youtube.com,m.youtube.com,music.youtube.com,youtubekids.com,youtube-nocookie.com#$#json-prune '0.playerResponse.adPlacements 0.playerResponse.playerAds 1.playerResponse.adPlacements 1.playerResponse.playerAds 2.playerResponse.adPlacements 2.playerResponse.playerAds playerResponse.adPlacements playerResponse.playerAds ytInitialPlayerResponse.adPlacements ytInitialPlayerResponse.playerAds adPlacements playerAds'
+www.youtube.com,m.youtube.com#$#override-property-read ytInitialPlayerResponse.playerAds undefined;
+www.youtube.com,m.youtube.com#$#override-property-read ytInitialPlayerResponse.adSlots undefined;
+www.youtube.com,m.youtube.com,music.youtube.com#$#json-prune 'ytInitialPlayerResponse.adPlacements ytInitialPlayerResponse.playerAds ytInitialPlayerResponse.adSlots playerResponse.adPlacements playerResponse.playerAds playerResponse.adSlots adBreakHeartbeatParams adSlots.0.adSlotRenderer adSlots.1.adSlotRenderer playerAds.0.playerLegacyDesktopWatchAdsRenderer adPlacements.0.adPlacementRenderer';
+www.youtube.com,m.youtube.com#$#json-prune 'playerResponse.adPlacements playerResponse.playerAds adPlacements playerAds adSlots playerResponse.adSlots [].playerResponse.adPlacements [].playerResponse.playerAds [].playerResponse.adSlots';
+www.youtube.com,m.youtube.com,music.youtube.com#$#override-property-read ytInitialPlayerResponse.playerConfig.ssapConfig undefined
+www.youtube.com,m.youtube.com,music.youtube.com#$#override-property-read playerResponse.adSlots undefined
+www.youtube.com,m.youtube.com,music.youtube.com#$#override-property-read playerResponse.playerAds undefined
+www.youtube.com,m.youtube.com,music.youtube.com#$#override-property-read yt.ads.biscotti.getId_ undefined
+www.youtube.com,m.youtube.com,music.youtube.com#$#override-property-read yt.ads.biscotti.lastId_ undefined
+www.youtube.com,m.youtube.com,music.youtube.com#$#abort-on-property-write adBreakHeartbeatParams
+www.youtube.com,youtube.com#$#override-property-read Object.prototype.ab_sa_ef undefined

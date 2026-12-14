@@ -1,0 +1,140 @@
+name: Update Filters
+
+on:
+  schedule:
+    - cron: "17 4 * * *"   # every day at 04:17 UTC (off the hour: fewer delayed or dropped runs)
+  workflow_dispatch:
+
+# A manual run and a scheduled one must not push to the pages branch at the same time.
+concurrency:
+  group: update-filters
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # push to the pages branch
+      pages: write      # deploy-pages
+      id-token: write   # deploy-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      # -------------------------------
+      # Checkout main branch (read only: no token kept on disk)
+      # -------------------------------
+      - name: Checkout main branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      # -------------------------------
+      # Checkout pages branch
+      # -------------------------------
+      - name: Checkout pages branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: pages
+          path: pages
+          fetch-depth: 1
+
+      # -------------------------------
+      # Download filter lists. Each list is checked on its own: when a download
+      # fails or its content looks wrong (HTML page, nearly empty, less than half
+      # the previous size), the previous copy is kept and the run is reported as
+      # failed at the end, after the valid lists are published.
+      # -------------------------------
+      - name: Download filter lists
+        run: |
+          set -u
+          mkdir -p main/out/filters
+          : > failed.txt
+          while IFS= read -r line || [[ -n "$line" ]]; do
+            line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+            [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
+            url="${line%% = *}"; file="${line##* = }"
+            [[ "$url" == "$line" ]] && file="$(basename "$url")"
+            tmp="main/out/filters/$file.part"; prev="pages/filters/$file"
+            echo "Downloading $url -> $file"
+            if curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-all-errors \
+                    --connect-timeout 20 --max-time 300 --max-filesize 50000000 \
+                    "$url" -o "$tmp" \
+               && ! head -c 4096 "$tmp" | grep -qiE '<(!doctype|html)' \
+               && [ "$(grep -cvE '^[[:space:]]*(!|\[|$)' "$tmp")" -ge 50 ] \
+               && { [ ! -s "$prev" ] || [ "$(stat -c %s "$tmp")" -ge $(( $(stat -c %s "$prev") / 2 )) ]; }; then
+              # uBlock Origin scriptlets (the eyeo engine reads them as broken CSS
+              # selectors) and "! Redirect:" headers (a third-party list could send
+              # every client to another host) are removed.
+              sed -i -E '/##\+js\(/d; /^![[:space:]]*Redirect[[:space:]]*:/Id' "$tmp"
+              mv "$tmp" "main/out/filters/$file"
+            else
+              echo "::warning::download failed or invalid content: $url (previous copy kept)"
+              echo "$file" >> failed.txt
+              rm -f "$tmp"
+              [ -s "$prev" ] && cp "$prev" "main/out/filters/$file"
+            fi
+          done < main/tools/images/update-cromite-org/filters-sources.txt
+
+      # -------------------------------
+      # Kromite experimental filters: served from this mirror like the other
+      # lists (privileged list: its snippets run in pages).
+      # -------------------------------
+      - name: Copy the Kromite experimental filters
+        run: |
+          src=main/tools/filters/experimental-cromite-filters.txt
+          if head -1 "$src" | grep -q '^\[Adblock Plus'; then
+            cp "$src" main/out/filters/kromite-experimental.txt
+          else
+            echo "::warning::$src has no [Adblock Plus] header (previous copy kept)"
+            echo kromite-experimental.txt >> failed.txt
+            [ -s pages/filters/kromite-experimental.txt ] && cp pages/filters/kromite-experimental.txt main/out/filters/
+          fi
+
+      # -------------------------------
+      # Deploy filters (only .txt; removed lists are removed from the branch too)
+      # -------------------------------
+      - name: Deploy to pages
+        run: |
+          cd pages
+
+          rm -rf filters
+          mkdir -p filters
+
+          cp ../main/out/filters/*.txt filters/
+
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+
+          git add -A filters
+
+          if git diff --cached --quiet; then
+            echo "No changes detected"
+            exit 0
+          fi
+
+          git commit -m "Update filters ($(date -u))"
+
+          git push origin HEAD:pages
+
+      # -------------------------------
+      # Publish the pages branch (a push made with GITHUB_TOKEN does not
+      # trigger a GitHub Pages build)
+      # -------------------------------
+      - name: Upload pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: pages
+
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Report the failed sources
+        if: always()
+        run: if [ -s failed.txt ]; then cat failed.txt; exit 1; fi

@@ -1,0 +1,903 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 17:12:46 +0000
+Subject: Better Cromite defaults
+
+Apply the recommendations of celenity's "Better Cromite" guide
+(https://github.com/celenityy/better-cromite) as defaults, on desktop
+and Android. Each one can still be changed in the settings.
+
+Permissions:
+- Every permission a site can request is blocked by default instead of
+  ask (or allow): location (precise and approximate), camera,
+  microphone, MIDI with SysEx, persistent storage, clipboard, payment
+  handlers, USB, serial, HID, Bluetooth devices and scanning, file
+  system access (read, write, extended and restored permissions), NFC,
+  VR, AR, hand tracking, embedded content (storage access), window
+  management, local fonts, idle detection, FedCM, automatic
+  picture-in-picture, captured surface control, speaker selection,
+  direct sockets, keyboard lock, pointer lock, web app installation,
+  controlled frames, sub apps and local network access.
+- Camera pan-tilt-zoom stays on ask: it is checked after the camera,
+  which is blocked, and blocking it would hide the camera from page
+  info for allowed sites.
+- Automatic downloads are allowed by default. Desktop and Android gain
+  an "Allowed" choice for them.
+
+Preferences:
+- Native Android autofill is off, and payment methods need a check
+  each time they are filled.
+- History, cache, passwords and form data are deleted on startup.
+- History is not kept ("No history").
+- Tabs are closed on exit on Android.
+- Secure DNS is on in secure mode with Quad9 by default, also when no
+  template is set, and Quad9 is listed as a provider.
+- The new tab page is not shown at startup on Android.
+- The toolbar shortcut is on and opens a new tab.
+- Zoom is forced, and the simplified view is offered.
+- Android asks where to save each download.
+- PDF files open inline in incognito tabs.
+
+Content blocking:
+- EasyPrivacy, Fanboy's Notifications Blocking List and Fanboy's Social
+  Blocking List are subscribed on first run, next to EasyList and the
+  anti-circumvention filters.
+- Anti-circumvention filters and snippets (privileged filters) are on by
+  default, as the guide recommends.
+- 1Hosts Lite is no longer subscribed on first run: it has not been
+  maintained since September 2026.
+
+Credit: celenity, for the Better Cromite guide.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../java/res/xml/privacy_preferences.xml      |  2 +-
+ .../res/xml/privacy_preferences_cromite.xml   |  2 +-
+ .../chrome/browser/ChromeTabbedActivity.java  |  3 +-
+ chrome/browser/download/download_prefs.cc     |  4 +-
+ .../default_dns_over_https_config_source.cc   |  6 +-
+ chrome/browser/net/secure_dns_config.h        |  4 +
+ .../net/stub_resolver_config_reader.cc        |  4 +-
+ chrome/browser/profiles/profile_impl.cc       |  3 +-
+ .../automatic_downloads_page.html             |  2 +
+ .../site_settings/site_settings_page.ts       |  4 +-
+ .../browser/tab_group_sync/StartupHelper.java |  3 +-
+ .../adaptive/AdaptiveToolbarPrefs.java        |  7 +-
+ chrome/browser/ui/prefs/prefs_tab_helper.cc   |  4 +-
+ .../settings_localized_strings_provider.cc    |  3 +
+ .../adblock/core/common/adblock_prefs.cc      |  2 +-
+ .../core/subscription/subscription_config.cc  |  8 +-
+ .../autofill/core/common/autofill_prefs.cc    | 10 ++-
+ .../ContentSettingsResources.java             |  9 +-
+ .../android/website_preference_bridge.cc      |  3 +-
+ .../Kromite-Better-Cromite-defaults.grdp      | 10 +++
+ components/browsing_data/core/pref_names.cc   |  9 +-
+ .../core/browser/content_settings_registry.cc | 86 ++++++++++---------
+ .../browser/permission_settings_registry.cc   | 21 ++---
+ .../core/distilled_page_prefs.cc              |  3 +-
+ .../Kromite-Better-Cromite-defaults.inc       |  3 +
+ .../show-ntp-at-startup.inc                   |  3 +-
+ net/dns/public/doh_provider_entry.cc          |  3 +-
+ 27 files changed, 136 insertions(+), 85 deletions(-)
+ create mode 100644 components/browser_ui/strings/bromite_content_settings/Kromite-Better-Cromite-defaults.grdp
+ create mode 100644 cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/Kromite-Better-Cromite-defaults.inc
+
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -141,7 +141,7 @@ found in the LICENSE file.
+         android:key="close_tabs_on_exit"
+         android:title="@string/close_tabs_on_exit_title"
+         android:summary="@string/close_tabs_on_exit_summary"
+-        android:defaultValue="false" />
++        android:defaultValue="true" />
+     <Preference
+         android:key="referers_policy"
+         android:title="@string/referers_policy_title"
+diff --git a/chrome/android/java/res/xml/privacy_preferences_cromite.xml b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+--- a/chrome/android/java/res/xml/privacy_preferences_cromite.xml
++++ b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+@@ -24,7 +24,7 @@ found in the LICENSE file.
+         android:persistent="true"
+         android:title="@string/close_tabs_on_exit_title"
+         android:summary="@string/close_tabs_on_exit_summary"
+-        android:defaultValue="false" />
++        android:defaultValue="true" />
+     <org.chromium.components.browser_ui.settings.SpinnerPreference
+         android:key="history_expire_days_threshold"
+         android:persistent="false"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -2661,10 +2661,11 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                         ActivityRestoreState.NUM_ENTRIES);
+             }
+ 
++            // Kromite: closing all tabs on exit is on by default.
+             String PREF_CLOSE_TABS_ON_EXIT = "close_tabs_on_exit";
+             boolean noRestoreState =
+                 CommandLine.getInstance().hasSwitch(ChromeSwitches.NO_RESTORE_STATE) ||
+-                ContextUtils.getAppSharedPreferences().getBoolean(PREF_CLOSE_TABS_ON_EXIT, false);
++                ContextUtils.getAppSharedPreferences().getBoolean(PREF_CLOSE_TABS_ON_EXIT, true);
+             boolean shouldShowNtpAsHomeSurfaceAtStartup = false;
+             final AtomicBoolean isActiveUrlNtp = new AtomicBoolean(false);
+             if (noRestoreState) {
+diff --git a/chrome/browser/download/download_prefs.cc b/chrome/browser/download/download_prefs.cc
+--- a/chrome/browser/download/download_prefs.cc
++++ b/chrome/browser/download/download_prefs.cc
+@@ -382,8 +382,10 @@ void DownloadPrefs::RegisterProfilePrefs(
+   registry->RegisterBooleanPref(prefs::kOpenPdfDownloadInSystemReader, false);
+ #endif
+ #if BUILDFLAG(IS_ANDROID)
++  // Kromite: ask where to save files, without the "Don't show again"
++  // checkbox ticked at the first download.
+   DownloadPromptStatus download_prompt_status =
+-      DownloadPromptStatus::SHOW_INITIAL;
++      DownloadPromptStatus::SHOW_PREFERENCE;
+ 
+   registry->RegisterIntegerPref(
+       prefs::kPromptForDownloadAndroid,
+diff --git a/chrome/browser/net/default_dns_over_https_config_source.cc b/chrome/browser/net/default_dns_over_https_config_source.cc
+--- a/chrome/browser/net/default_dns_over_https_config_source.cc
++++ b/chrome/browser/net/default_dns_over_https_config_source.cc
+@@ -27,9 +27,10 @@ DefaultDnsOverHttpsConfigSource::DefaultDnsOverHttpsConfigSource(
+   // result in reentrancy and mess up registration between this code and
+   // NetworkService creation.
+   if (set_up_pref_defaults) {
++    // Kromite: secure mode (with Quad9, see RegisterPrefs) by default.
+     local_state->SetDefaultPrefValue(prefs::kDnsOverHttpsMode,
+                                      base::Value(SecureDnsConfig::ModeToString(
+-                                         net::SecureDnsMode::kAutomatic)));
++                                         net::SecureDnsMode::kSecure)));
+   }
+ }
+ 
+@@ -39,7 +40,8 @@ DefaultDnsOverHttpsConfigSource::~DefaultDnsOverHttpsConfigSource() = default;
+ void DefaultDnsOverHttpsConfigSource::RegisterPrefs(
+     PrefRegistrySimple* registry) {
+   registry->RegisterStringPref(prefs::kDnsOverHttpsMode, std::string());
+-  registry->RegisterStringPref(prefs::kDnsOverHttpsTemplates, std::string());
++  registry->RegisterStringPref(prefs::kDnsOverHttpsTemplates,
++                               SecureDnsConfig::kKromiteDefaultDohTemplate);
+   registry->RegisterBooleanPref(prefs::kDnsOverHttpsAutomaticModeFallbackToDoh,
+                                 false);
+ #if BUILDFLAG(IS_CHROMEOS)
+diff --git a/chrome/browser/net/secure_dns_config.h b/chrome/browser/net/secure_dns_config.h
+--- a/chrome/browser/net/secure_dns_config.h
++++ b/chrome/browser/net/secure_dns_config.h
+@@ -39,6 +39,10 @@ class SecureDnsConfig {
+   static constexpr char kModeSecure[] = "secure";
+   // LINT.ThenChange(//chrome/browser/resources/settings_shared/security_page/security_page_browser_proxy.ts:SecureDnsMode)
+ 
++  // Kromite: default DoH server (Quad9).
++  static constexpr char kKromiteDefaultDohTemplate[] =
++      "https://dns.quad9.net/dns-query";
++
+   SecureDnsConfig(net::SecureDnsMode mode,
+                   net::DnsOverHttpsConfig doh_config,
+                   ManagementMode management_mode,
+diff --git a/chrome/browser/net/stub_resolver_config_reader.cc b/chrome/browser/net/stub_resolver_config_reader.cc
+--- a/chrome/browser/net/stub_resolver_config_reader.cc
++++ b/chrome/browser/net/stub_resolver_config_reader.cc
+@@ -436,7 +436,9 @@ SecureDnsConfig StubResolverConfigReader::GetAndUpdateConfiguration(
+         GetDnsOverHttpsConfigSource()->GetDnsOverHttpsTemplates());
+     if (secure_dns_mode == net::SecureDnsMode::kSecure &&
+           GetDnsOverHttpsConfigSource()->GetDnsOverHttpsTemplates().empty()) {
+-      doh_config = net::DnsOverHttpsConfig::FromStringLax("https://doh.opendns.com/dns-query{?dns}");
++      // Kromite: Quad9 instead of OpenDNS when no server is set.
++      doh_config = net::DnsOverHttpsConfig::FromStringLax(
++          SecureDnsConfig::kKromiteDefaultDohTemplate);
+     }
+     if (ShouldUseDohFallback(secure_dns_mode,
+                              *GetDnsOverHttpsConfigSource())) {
+diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@ -403,7 +403,8 @@ std::unique_ptr<Profile> Profile::CreateProfile(const base::FilePath& path,
+ void ProfileImpl::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kSavingBrowserHistoryDisabled, false);
+-  registry->RegisterIntegerPref(prefs::kExpireDaysThreshold, 90);
++  // Kromite: keep no browsing history by default (0 means no history).
++  registry->RegisterIntegerPref(prefs::kExpireDaysThreshold, 0);
+   registry->RegisterBooleanPref(prefs::kAllowDeletingBrowserHistory, true);
+   registry->RegisterBooleanPref(policy::policy_prefs::kForceGoogleSafeSearch,
+                                 false);
+diff --git a/chrome/browser/resources/settings/site_settings/automatic_downloads_page.html b/chrome/browser/resources/settings/site_settings/automatic_downloads_page.html
+--- a/chrome/browser/resources/settings/site_settings/automatic_downloads_page.html
++++ b/chrome/browser/resources/settings/site_settings/automatic_downloads_page.html
+@@ -8,6 +8,8 @@
+   </div>
+   <settings-category-default-radio-group
+       category="[[contentSettingsTypesEnum_.AUTOMATIC_DOWNLOADS]]"
++      allow-option-label="$i18n{siteSettingsAutomaticDownloadsAllowed}"
++      allow-option-icon="cr:download"
+       ask-option-label="$i18n{siteSettingsAutomaticDownloadsAsk}"
+       ask-option-icon="cr:download"
+       block-option-label="$i18n{siteSettingsAutomaticDownloadsBlocked}"
+diff --git a/chrome/browser/resources/settings/site_settings/site_settings_page.ts b/chrome/browser/resources/settings/site_settings/site_settings_page.ts
+--- a/chrome/browser/resources/settings/site_settings/site_settings_page.ts
++++ b/chrome/browser/resources/settings/site_settings/site_settings_page.ts
+@@ -85,7 +85,9 @@ function getCategoryItemMap(): Map<ContentSettingsTypes, CategoryListItem> {
+       id: Id.AUTOMATIC_DOWNLOADS,
+       label: 'siteSettingsAutomaticDownloads',
+       icon: 'cr:download',
+-      enabledLabel: 'siteSettingsAutomaticDownloadsAsk',
++      // Kromite: automatic downloads are allowed by default.
++      enabledLabel: 'siteSettingsAutomaticDownloadsAllowed',
++      askLabel: 'siteSettingsAutomaticDownloadsAsk',
+       disabledLabel: 'siteSettingsAutomaticDownloadsBlocked',
+     },
+     {
+diff --git a/chrome/browser/tab_group_sync/android/java/src/org/chromium/chrome/browser/tab_group_sync/StartupHelper.java b/chrome/browser/tab_group_sync/android/java/src/org/chromium/chrome/browser/tab_group_sync/StartupHelper.java
+--- a/chrome/browser/tab_group_sync/android/java/src/org/chromium/chrome/browser/tab_group_sync/StartupHelper.java
++++ b/chrome/browser/tab_group_sync/android/java/src/org/chromium/chrome/browser/tab_group_sync/StartupHelper.java
+@@ -74,7 +74,8 @@ public class StartupHelper {
+      */
+     public void initializeTabGroupSync() {
+         LogUtils.log(TAG, "initializeTabGroupSync");
+-        if (ContextUtils.getAppSharedPreferences().getBoolean("close_tabs_on_exit", false)) {
++        // Kromite: closing all tabs on exit is on by default.
++        if (ContextUtils.getAppSharedPreferences().getBoolean("close_tabs_on_exit", true)) {
+             for (String tabGroupId : mTabGroupSyncService.getAllGroupIds()) {
+                 mTabGroupSyncService.removeGroup(tabGroupId);
+             }
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
+@@ -22,8 +22,9 @@ public class AdaptiveToolbarPrefs {
+      * enabled.
+      */
+     public static boolean isCustomizationPreferenceEnabled() {
++        // Kromite: the toolbar shortcut is on by default.
+         return ChromeSharedPreferences.getInstance()
+-                .readBoolean(ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED, false);
++                .readBoolean(ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED, true);
+     }
+ 
+     /**
+@@ -41,9 +42,11 @@ public class AdaptiveToolbarPrefs {
+      * @return The current customization setting. See {@link AdaptiveToolbarButtonVariant}.
+      */
+     public static @AdaptiveToolbarButtonVariant int getCustomizationSetting() {
++        // Kromite: the toolbar shortcut opens a new tab by default.
+         return ChromeSharedPreferences.getInstance()
+                 .readInt(
+-                        ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS, AdaptiveToolbarButtonVariant.AUTO);
++                        ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS,
++                        AdaptiveToolbarButtonVariant.NEW_TAB);
+     }
+ 
+     /**
+diff --git a/chrome/browser/ui/prefs/prefs_tab_helper.cc b/chrome/browser/ui/prefs/prefs_tab_helper.cc
+--- a/chrome/browser/ui/prefs/prefs_tab_helper.cc
++++ b/chrome/browser/ui/prefs/prefs_tab_helper.cc
+@@ -427,8 +427,8 @@ void PrefsTabHelper::RegisterProfilePrefs(
+ #if BUILDFLAG(IS_ANDROID)
+   registry->RegisterDoublePref(browser_ui::prefs::kWebKitFontScaleFactor, 1.0);
+   registry->RegisterIntegerPref(prefs::kAccessibilityTextSizeContrastFactor, 0);
+-  registry->RegisterBooleanPref(prefs::kAccessibilityForceEnableZoom,
+-                                pref_defaults.force_enable_zoom);
++  // Kromite: let users zoom on every page.
++  registry->RegisterBooleanPref(prefs::kAccessibilityForceEnableZoom, true);
+   registry->RegisterBooleanPref(prefs::kWebKitPasswordEchoEnabledPhysical,
+                                 pref_defaults.password_echo_enabled_physical);
+   registry->RegisterBooleanPref(prefs::kWebKitPasswordEchoEnabledTouch,
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -3795,6 +3795,9 @@ void AddSiteSettingsStrings(content::WebUIDataSource* html_source,
+        IDS_SETTINGS_SITE_SETTINGS_AR_BLOCKED_EXCEPTIONS},
+       {"siteSettingsAutomaticDownloadsDescription",
+        IDS_SETTINGS_SITE_SETTINGS_AUTOMATIC_DOWNLOADS_DESCRIPTION},
++      // Kromite: automatic downloads are allowed by default.
++      {"siteSettingsAutomaticDownloadsAllowed",
++       IDS_KROMITE_AUTOMATIC_DOWNLOADS_ALLOW},
+       {"siteSettingsAutomaticDownloadsAsk",
+        IDS_SETTINGS_SITE_SETTINGS_AUTOMATIC_DOWNLOADS_ASK},
+       {"siteSettingsAutomaticDownloadsBlocked",
+diff --git a/components/adblock/core/common/adblock_prefs.cc b/components/adblock/core/common/adblock_prefs.cc
+--- a/components/adblock/core/common/adblock_prefs.cc
++++ b/components/adblock/core/common/adblock_prefs.cc
+@@ -82,7 +82,7 @@ const char kAutoInstalledSubscriptionsNextUpdateTime[] =
+ // Dict containing stats about acceptable ads page views
+ 
+ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+-  registry->RegisterBooleanPref(kAllowPrivilegedFilters, false);
++  registry->RegisterBooleanPref(kAllowPrivilegedFilters, true);  // Kromite
+   registry->RegisterBooleanPref(kEnableAdblockLegacy, true);
+   registry->RegisterBooleanPref(kEnableAcceptableAdsLegacy, false);
+   registry->RegisterBooleanPref(kAdblockMoreOptionsEnabled, true);
+diff --git a/components/adblock/core/subscription/subscription_config.cc b/components/adblock/core/subscription/subscription_config.cc
+--- a/components/adblock/core/subscription/subscription_config.cc
++++ b/components/adblock/core/subscription/subscription_config.cc
+@@ -122,7 +122,7 @@ const std::vector<KnownSubscriptionInfo>& config::GetKnownSubscriptions() {
+        "badmojr/1Hosts",
+        {"en"},
+        SubscriptionUiVisibility::Visible,
+-       SubscriptionFirstRunBehavior::SubscribeAtFirstRun,
++       SubscriptionFirstRunBehavior::Ignore,  // Kromite: unmaintained
+        SubscriptionPrivilegedFilterStatus::Forbidden},
+       {GURL(GetHost() + "abpindo.txt"),
+        "ABPindo",
+@@ -298,19 +298,19 @@ const std::vector<KnownSubscriptionInfo>& config::GetKnownSubscriptions() {
+        "Fanboy's Notifications Blocking List",
+        {},
+        SubscriptionUiVisibility::Visible,
+-       SubscriptionFirstRunBehavior::Ignore,
++       SubscriptionFirstRunBehavior::SubscribeAtFirstRun,  // Kromite
+        SubscriptionPrivilegedFilterStatus::Forbidden},
+       {GURL(GetHost() + "easyprivacy.txt"),
+        "EasyPrivacy",
+        {},
+        SubscriptionUiVisibility::Visible,
+-       SubscriptionFirstRunBehavior::Ignore,
++       SubscriptionFirstRunBehavior::SubscribeAtFirstRun,  // Kromite
+        SubscriptionPrivilegedFilterStatus::Forbidden},
+       {GURL(GetHost() + "fanboy-social.txt"),
+        "Fanboy's Social Blocking List",
+        {},
+        SubscriptionUiVisibility::Visible,
+-       SubscriptionFirstRunBehavior::Ignore,
++       SubscriptionFirstRunBehavior::SubscribeAtFirstRun,  // Kromite
+        SubscriptionPrivilegedFilterStatus::Forbidden},
+       {CustomFiltersUrl(),
+        "User filters",
+diff --git a/components/autofill/core/common/autofill_prefs.cc b/components/autofill/core/common/autofill_prefs.cc
+--- a/components/autofill/core/common/autofill_prefs.cc
++++ b/components/autofill/core/common/autofill_prefs.cc
+@@ -112,7 +112,8 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(kAutofillCreditCardFidoAuthOfferCheckboxState,
+                                 true);
+ #endif
+-  registry->RegisterBooleanPref(prefs::kAutofillAndroidEnabled, true);
++  // Kromite: native Android autofill is opt-in.
++  registry->RegisterBooleanPref(prefs::kAutofillAndroidEnabled, false);
+   registry->RegisterBooleanPref(prefs::kAutofillAndroidIncognitoEnabled, false);
+   registry->RegisterIntegerPref(kAutocompleteLastVersionRetentionPolicy, 0);
+   registry->RegisterStringPref(kAutofillUploadEncodingSeed, "");
+@@ -129,13 +130,14 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   if (base::android::device_info::is_automotive()) {
+     registry->RegisterBooleanPref(kAutofillPaymentMethodsMandatoryReauth, true);
+   } else {
+-    registry->RegisterBooleanPref(kAutofillPaymentMethodsMandatoryReauth,
+-                                  false);
++    // Kromite: verify every payment filled by autofill.
++    registry->RegisterBooleanPref(kAutofillPaymentMethodsMandatoryReauth, true);
+   }
+   registry->RegisterIntegerPref(
+       kAutofillPaymentMethodsMandatoryReauthPromoShownCounter, 0);
+ #elif BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
+-  registry->RegisterBooleanPref(kAutofillPaymentMethodsMandatoryReauth, false);
++  // Kromite: verify every payment filled by autofill.
++  registry->RegisterBooleanPref(kAutofillPaymentMethodsMandatoryReauth, true);
+   registry->RegisterIntegerPref(
+       kAutofillPaymentMethodsMandatoryReauthPromoShownCounter, 0);
+ #elif BUILDFLAG(IS_IOS)
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/ContentSettingsResources.java
+@@ -206,16 +206,17 @@ public class ContentSettingsResources {
+                         R.string.website_settings_ar_block);
+ 
+             case ContentSettingsType.AUTOMATIC_DOWNLOADS:
++                // Kromite: automatic downloads are allowed by default.
+                 return new ResourceItem(
+                         R.drawable.download_24px,
+                         R.string.automatic_downloads_permission_title,
+-                        ContentSetting.ASK,
++                        ContentSetting.ALLOW,
+                         ContentSetting.BLOCK,
+-                        R.string.website_settings_category_ask,
++                        R.string.website_settings_category_allowed,
+                         0,
+-                        R.string.website_settings_category_automatic_downloads_a11y,
++                        R.string.kromite_automatic_downloads_a11y,
+                         R.drawable.file_download_off_24px,
+-                        R.string.website_settings_automatic_downloads_ask,
++                        R.string.kromite_automatic_downloads_allow,
+                         R.string.website_settings_automatic_downloads_block);
+ 
+             case ContentSettingsType.AUTO_DARK_WEB_CONTENT:
+diff --git a/components/browser_ui/site_settings/android/website_preference_bridge.cc b/components/browser_ui/site_settings/android/website_preference_bridge.cc
+--- a/components/browser_ui/site_settings/android/website_preference_bridge.cc
++++ b/components/browser_ui/site_settings/android/website_preference_bridge.cc
+@@ -1060,7 +1060,6 @@ static void JNI_WebsitePreferenceBridge_SetContentSettingEnabled(
+   if (allow) {
+     switch (type) {
+       case ContentSettingsType::AR:
+-      case ContentSettingsType::AUTOMATIC_DOWNLOADS:
+       case ContentSettingsType::BLUETOOTH_GUARD:
+       case ContentSettingsType::BLUETOOTH_SCANNING:
+       case ContentSettingsType::CLIPBOARD_READ_WRITE:
+@@ -1087,6 +1086,8 @@ static void JNI_WebsitePreferenceBridge_SetContentSettingEnabled(
+       case ContentSettingsType::ANTI_ABUSE:
+       case ContentSettingsType::AUTO_DARK_WEB_CONTENT:
+       case ContentSettingsType::AUTO_PICTURE_IN_PICTURE:
++      // Kromite: automatic downloads are allowed by default.
++      case ContentSettingsType::AUTOMATIC_DOWNLOADS:
+       case ContentSettingsType::BACKGROUND_SYNC:
+       case ContentSettingsType::COOKIES:
+       case ContentSettingsType::FEDERATED_IDENTITY_API:
+diff --git a/components/browser_ui/strings/bromite_content_settings/Kromite-Better-Cromite-defaults.grdp b/components/browser_ui/strings/bromite_content_settings/Kromite-Better-Cromite-defaults.grdp
+new file mode 100644
+--- /dev/null
++++ b/components/browser_ui/strings/bromite_content_settings/Kromite-Better-Cromite-defaults.grdp
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Kromite-Better-Cromite-defaults: automatic downloads allowed by default. -->
++<grit-part>
++  <message name="IDS_KROMITE_AUTOMATIC_DOWNLOADS_ALLOW" desc="Label of the option that lets all sites automatically download multiple files, in the automatic downloads site settings." formatter_data="android_java">
++    Sites can automatically download multiple files
++  </message>
++  <message name="IDS_KROMITE_AUTOMATIC_DOWNLOADS_A11Y" desc="The screen reader announcement describing a toggle with two states, controlling whether sites can automatically download multiple files at once. It is important to keep this string as two full sentences terminated by a period." formatter_data="android_java">
++    When on, sites can automatically download multiple files. When off, sites can’t automatically download multiple files.
++  </message>
++</grit-part>
+diff --git a/components/browsing_data/core/pref_names.cc b/components/browsing_data/core/pref_names.cc
+--- a/components/browsing_data/core/pref_names.cc
++++ b/components/browsing_data/core/pref_names.cc
+@@ -32,18 +32,19 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(kDeleteSiteSettings, false);
+   registry->RegisterIntegerPref(kClearBrowsingDataHistoryNoticeShownTimes, 0);
+ 
++  // Kromite: delete history, cache, passwords and form data at startup.
+   registry->RegisterBooleanPref(
+-      kDeleteBrowsingHistoryAtStart, false);
++      kDeleteBrowsingHistoryAtStart, true);
+   registry->RegisterBooleanPref(
+       kDeleteDownloadHistoryAtStart, false);
+   registry->RegisterBooleanPref(
+-      kDeleteCacheAtStart, false);
++      kDeleteCacheAtStart, true);
+   registry->RegisterBooleanPref(
+       kDeleteCookiesAtStart, false);
+   registry->RegisterBooleanPref(
+-      kDeletePasswordsAtStart, false);
++      kDeletePasswordsAtStart, true);
+   registry->RegisterBooleanPref(
+-      kDeleteFormDataAtStart, false);
++      kDeleteFormDataAtStart, true);
+   registry->RegisterBooleanPref(
+       kDeleteHostedAppsDataAtStart, false);
+   registry->RegisterBooleanPref(
+diff --git a/components/content_settings/core/browser/content_settings_registry.cc b/components/content_settings/core/browser/content_settings_registry.cc
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -84,6 +84,10 @@ void ContentSettingsRegistry::Init() {
+   // If a permission is DELETED, please update
+   // PrefProvider::DiscardOrMigrateObsoletePreferences() and
+   // DefaultProvider::DiscardOrMigrateObsoletePreferences() accordingly.
++  //
++  // Kromite: every permission a site can request is blocked by default;
++  // the user allows a site from page info or site settings. Automatic
++  // downloads are allowed by default.
+ 
+   Register(
+       ContentSettingsType::COOKIES, "cookies", CONTENT_SETTING_ALLOW,
+@@ -145,8 +149,9 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IN_INCOGNITO,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_AND_INSECURE_ORIGINS);
+ 
+-  Register(ContentSettingsType::GEOLOCATION, "geolocation", CONTENT_SETTING_ASK,
+-           WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
++  Register(ContentSettingsType::GEOLOCATION, "geolocation",
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
++           /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -170,7 +175,7 @@ void ContentSettingsRegistry::Init() {
+ 
+   Register(
+       ContentSettingsType::MEDIASTREAM_MIC, "media-stream-mic",
+-      CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++      CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+       /*allowlisted_primary_schemes=*/{kChromeUIScheme, kChromeDevToolsScheme},
+       /*valid_settings=*/
+       {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -183,7 +188,7 @@ void ContentSettingsRegistry::Init() {
+ 
+   Register(
+       ContentSettingsType::MEDIASTREAM_CAMERA, "media-stream-camera",
+-      CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++      CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+       /*allowlisted_primary_schemes=*/{kChromeUIScheme, kChromeDevToolsScheme},
+       /*valid_settings=*/
+       {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -195,7 +200,7 @@ void ContentSettingsRegistry::Init() {
+       PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::AUTOMATIC_DOWNLOADS, "automatic-downloads",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::SYNCABLE,
++           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::SYNCABLE,
+            /*allowlisted_primary_schemes=*/
+            {kChromeUIScheme, kChromeDevToolsScheme, kExtensionScheme},
+            /*valid_settings=*/
+@@ -206,7 +211,7 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IN_INCOGNITO,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+-  Register(ContentSettingsType::MIDI_SYSEX, "midi-sysex", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::MIDI_SYSEX, "midi-sysex", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -233,7 +238,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::PERSISTENT_STORAGE, "durable-storage",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -327,7 +332,7 @@ void ContentSettingsRegistry::Init() {
+ 
+ #if BUILDFLAG(IS_ANDROID)
+   Register(ContentSettingsType::BLUETOOTH_GUARD, "bluetooth-guard",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+ #else
+   Register(ContentSettingsType::BLUETOOTH_GUARD, "bluetooth-guard2",
+            CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+@@ -355,7 +360,7 @@ void ContentSettingsRegistry::Init() {
+ 
+   Register(
+       ContentSettingsType::CLIPBOARD_READ_WRITE, "clipboard",
+-      CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++      CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+       /*allowlisted_primary_schemes=*/{kChromeUIScheme, kChromeDevToolsScheme},
+       /*valid_settings=*/
+       {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -366,7 +371,7 @@ void ContentSettingsRegistry::Init() {
+       PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::PAYMENT_HANDLER, "payment-handler",
+-           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -375,7 +380,7 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IN_INCOGNITO,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+-  Register(ContentSettingsType::USB_GUARD, "usb-guard", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::USB_GUARD, "usb-guard", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -385,7 +390,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::SERIAL_GUARD, "serial-guard",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -395,7 +400,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::BLUETOOTH_SCANNING, "bluetooth-scanning",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -404,7 +409,7 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IF_LESS_PERMISSIVE,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+-  Register(ContentSettingsType::HID_GUARD, "hid-guard", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::HID_GUARD, "hid-guard", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -414,7 +419,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::FILE_SYSTEM_ACCESS_EXTENDED_PERMISSION,
+-           "file-system-access-extended-permission", CONTENT_SETTING_ASK,
++           "file-system-access-extended-permission", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -424,7 +429,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::FILE_SYSTEM_ACCESS_RESTORE_PERMISSION,
+-           "file-system-access-restore-permission", CONTENT_SETTING_ASK,
++           "file-system-access-restore-permission", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -434,7 +439,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::FILE_SYSTEM_WRITE_GUARD,
+-           "file-system-write-guard", CONTENT_SETTING_ASK,
++           "file-system-write-guard", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{kChromeDevToolsScheme},
+            /*valid_settings=*/
+@@ -446,7 +451,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::FILE_SYSTEM_READ_GUARD,
+-           "file-system-read-guard", CONTENT_SETTING_ASK,
++           "file-system-read-guard", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -458,7 +463,7 @@ void ContentSettingsRegistry::Init() {
+ 
+   // The "nfc" name should not be used in the future to avoid name collisions.
+   // See crbug.com/1275576
+-  Register(ContentSettingsType::NFC, "nfc-devices", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::NFC, "nfc-devices", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -468,7 +473,7 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IF_LESS_PERMISSIVE,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+-  Register(ContentSettingsType::VR, "vr", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::VR, "vr", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -478,7 +483,7 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IF_LESS_PERMISSIVE,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+-  Register(ContentSettingsType::AR, "ar", CONTENT_SETTING_ASK,
++  Register(ContentSettingsType::AR, "ar", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -489,7 +494,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::HAND_TRACKING, "hand-tracking",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -500,7 +505,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::STORAGE_ACCESS, "storage-access",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -524,7 +529,7 @@ void ContentSettingsRegistry::Init() {
+   // now it remains on the legacy "window-placement" key (see
+   // crbug.com/40842072).
+   Register(ContentSettingsType::WINDOW_MANAGEMENT, "window-placement",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::SYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::SYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -534,8 +539,9 @@ void ContentSettingsRegistry::Init() {
+            ContentSettingsInfo::INHERIT_IF_LESS_PERMISSIVE,
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_AND_INSECURE_ORIGINS);
+ 
+-  Register(ContentSettingsType::LOCAL_FONTS, "local-fonts", CONTENT_SETTING_ASK,
+-           WebsiteSettingsInfo::SYNCABLE, /*allowlisted_primary_schemes=*/{},
++  Register(ContentSettingsType::LOCAL_FONTS, "local-fonts",
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::SYNCABLE,
++           /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+@@ -544,7 +550,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::IDLE_DETECTION, "idle-detection",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -606,7 +612,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_AND_INSECURE_ORIGINS);
+ 
+   Register(ContentSettingsType::FEDERATED_IDENTITY_API, "webid-api",
+-           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::GENERIC_SINGLE_ORIGIN_SCOPE,
+@@ -635,7 +641,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::AUTO_PICTURE_IN_PICTURE,
+-           "auto-picture-in-picture", CONTENT_SETTING_ASK,
++           "auto-picture-in-picture", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE, /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -646,7 +652,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::CAPTURED_SURFACE_CONTROL,
+-           "captured-surface-control", CONTENT_SETTING_ASK,
++           "captured-surface-control", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+@@ -689,7 +695,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::SPEAKER_SELECTION, "speaker-selection",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -699,7 +705,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::DIRECT_SOCKETS, "direct-sockets",
+-           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+@@ -709,7 +715,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::KEYBOARD_LOCK, "keyboard-lock",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -719,7 +725,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::POINTER_LOCK, "pointer-lock",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_ASK, CONTENT_SETTING_BLOCK},
+@@ -742,7 +748,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::WEB_APP_INSTALLATION, "web-app-installation",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -752,7 +758,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::CONTROLLED_FRAME, "controlled-frame",
+-           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+@@ -763,7 +769,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::LOCAL_NETWORK_ACCESS, "local-network-access",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -774,7 +780,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::LOCAL_NETWORK, "local-network",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -785,7 +791,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::LOOPBACK_NETWORK, "loopback-network",
+-           CONTENT_SETTING_ASK, WebsiteSettingsInfo::UNSYNCABLE,
++           CONTENT_SETTING_BLOCK, WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+            {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK, CONTENT_SETTING_ASK},
+@@ -806,7 +812,7 @@ void ContentSettingsRegistry::Init() {
+            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+ 
+   Register(ContentSettingsType::SUB_APPS_WITHOUT_PROMPTS,
+-           "sub-apps-without-prompts", CONTENT_SETTING_ASK,
++           "sub-apps-without-prompts", CONTENT_SETTING_BLOCK,
+            WebsiteSettingsInfo::UNSYNCABLE,
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/
+diff --git a/components/content_settings/core/browser/permission_settings_registry.cc b/components/content_settings/core/browser/permission_settings_registry.cc
+--- a/components/content_settings/core/browser/permission_settings_registry.cc
++++ b/components/content_settings/core/browser/permission_settings_registry.cc
+@@ -76,16 +76,17 @@ void PermissionSettingsRegistry::Init() {
+   // If a permission is DELETED, please update
+   // PrefProvider::DiscardOrMigrateObsoletePreferences() and
+   // DefaultProvider::DiscardOrMigrateObsoletePreferences() accordingly.
+-  Register(ContentSettingsType::GEOLOCATION_WITH_OPTIONS,
+-           "geolocation-with-options",
+-           GeolocationSetting(PermissionOption::kAsk, PermissionOption::kAsk),
+-           WebsiteSettingsInfo::UNSYNCABLE,
+-           /*allowlisted_primary_schemes=*/{},
+-           WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+-           WebsiteSettingsRegistry::PLATFORM_ANDROID |
+-               WebsiteSettingsRegistry::DESKTOP,
+-           PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY,
+-           std::make_unique<GeolocationSettingDelegate>());
++  Register(
++      ContentSettingsType::GEOLOCATION_WITH_OPTIONS, "geolocation-with-options",
++      // Kromite: blocked by default.
++      GeolocationSetting(PermissionOption::kDenied, PermissionOption::kDenied),
++      WebsiteSettingsInfo::UNSYNCABLE,
++      /*allowlisted_primary_schemes=*/{},
++      WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
++      WebsiteSettingsRegistry::PLATFORM_ANDROID |
++          WebsiteSettingsRegistry::DESKTOP,
++      PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY,
++      std::make_unique<GeolocationSettingDelegate>());
+ }
+ 
+ const PermissionSettingsInfo* PermissionSettingsRegistry::Register(
+diff --git a/components/web_distiller/core/distilled_page_prefs.cc b/components/web_distiller/core/distilled_page_prefs.cc
+--- a/components/web_distiller/core/distilled_page_prefs.cc
++++ b/components/web_distiller/core/distilled_page_prefs.cc
+@@ -55,8 +55,9 @@ void DistilledPagePrefs::RegisterProfilePrefs(PrefRegistrySimple* registry) {
+       prefs::kFont, static_cast<int32_t>(mojom::FontFamily::kSansSerif));
+   registry->RegisterDoublePref(prefs::kFontScale, kDefaultFontScale);
+   registry->RegisterBooleanPref(prefs::kLinksEnabled, true);
++  // Kromite: offer the simplified view for web pages by default.
+   registry->RegisterBooleanPref(
+-      prefs::kReaderForAccessibility, false,
++      prefs::kReaderForAccessibility, true,
+       base::FeatureList::IsEnabled(kSyncReaderForAccessibility)
+           ? user_prefs::PrefRegistrySyncable::SYNCABLE_PREF
+           : PrefRegistry::NO_REGISTRATION_FLAGS);
+diff --git a/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/Kromite-Better-Cromite-defaults.inc b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/Kromite-Better-Cromite-defaults.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/Kromite-Better-Cromite-defaults.inc
+@@ -0,0 +1,3 @@
++// Kromite: open PDFs inline in incognito tabs too (regular tabs already
++// do), instead of handing them to another app.
++SET_CROMITE_FEATURE_ENABLED(kInlinePdfV2Incognito);
+diff --git a/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/show-ntp-at-startup.inc b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/show-ntp-at-startup.inc
+--- a/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/show-ntp-at-startup.inc
++++ b/cromite_flags/chrome/browser/flags/android/chrome_feature_list_cc/show-ntp-at-startup.inc
+@@ -1,5 +1,6 @@
+ SET_CROMITE_FEATURE_ENABLED(kStartSurfaceReturnTime);
+ 
++// Kromite: disabled by default.
+ CROMITE_FEATURE(kShowNtpAtStartupAndroid,
+                 "ShowNtpAtStartupAndroid",
+-                base::FEATURE_ENABLED_BY_DEFAULT);
++                base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/net/dns/public/doh_provider_entry.cc b/net/dns/public/doh_provider_entry.cc
+--- a/net/dns/public/doh_provider_entry.cc
++++ b/net/dns/public/doh_provider_entry.cc
+@@ -340,8 +340,9 @@ const DohProviderEntry::List& DohProviderEntry::GetList() {
+        },
+        {
+            "Quad9Secure",
++           // Kromite: Quad9 is the default server, list it in the settings.
+            MAKE_STATIC_STORAGE_BASE_FEATURE(kDohProviderQuad9Secure,
+-                                            base::FEATURE_DISABLED_BY_DEFAULT),
++                                            base::FEATURE_ENABLED_BY_DEFAULT),
+            {"9.9.9.9", "149.112.112.112", "2620:fe::fe", "2620:fe::9"},
+            /*dns_over_tls_hostnames=*/{"dns.quad9.net", "dns9.quad9.net"},
+            "https://dns.quad9.net/dns-query",
+--

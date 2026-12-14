@@ -1,0 +1,115 @@
+From: askanen <hello@askanen.ch>
+Date: Mon, 7 Dec 2026 18:54:30 +0000
+Subject: Hardened defaults
+
+Change the default state of a few features to match Vanadium, the
+GrapheneOS browser, leaving out the ones that can break websites. Each
+one can still be switched in chrome://flags.
+
+- origin-keyed-processes-by-default: enabled. Origins get their own
+  renderer process unless they opt out with Origin-Agent-Cluster: ?0
+  (origin-agent clusters are already enabled by default in Chromium 159).
+- aim-3p-entrypoint: disabled, in native code and in the Java flag read
+  before the native library is loaded. It adds an AI mode button for
+  third-party search engines that declare one; none does in Chromium 159,
+  so this keeps the button off if one is added later.
+- default-browser-promo-fre: disabled, including the safe default used
+  during the first run before the native library is loaded.
+- clank-default-browser-promo2 (DefaultBrowserPromoAndroid2): disabled.
+  It drives the default browser promo messages, the educational tip card
+  and the promo card at the top of the settings. That card is only
+  initialized when the feature is enabled, so it is now removed from the
+  settings when the feature is off instead of being left empty.
+
+The default browser entry in the settings and in the app menu
+(default-browser-promo-entry-point) is kept: Kromite is not the system
+browser and needs a way to be made the default one.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../org/chromium/chrome/browser/settings/MainSettings.java | 7 +++++++
+ chrome/browser/flags/android/chrome_feature_list.cc        | 2 ++
+ .../chromium/chrome/browser/flags/ChromeFeatureList.java   | 2 +-
+ .../org/chromium/components/omnibox/OmniboxFeatures.java   | 2 +-
+ components/omnibox/common/omnibox_features.cc              | 1 +
+ content/public/common/content_features.cc                  | 1 +
+ 6 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -418,6 +418,13 @@ public class MainSettings extends ChromeBaseSettingsFragment
+                     findPreference(PREF_SETTINGS_PROMO_CARD);
+             settingsPromoCardPreference.initialize(
+                     TrackerFactory.getTrackerForProfile(getProfile()));
++        } else {
++            // The promo card is only initialized when the feature is enabled: remove it instead
++            // of leaving an empty card at the top of the settings.
++            Preference settingsPromoCard = findPreference(PREF_SETTINGS_PROMO_CARD);
++            if (settingsPromoCard != null) {
++                getPreferenceScreen().removePreference(settingsPromoCard);
++            }
+         }
+ 
+         OneshotSupplierImpl<BottomSheetSigninAndHistorySyncCoordinator> signinCoordinatorSupplier =
+diff --git a/chrome/browser/flags/android/chrome_feature_list.cc b/chrome/browser/flags/android/chrome_feature_list.cc
+--- a/chrome/browser/flags/android/chrome_feature_list.cc
++++ b/chrome/browser/flags/android/chrome_feature_list.cc
+@@ -878,8 +878,10 @@ BASE_FEATURE(kCrossDeviceTaskHandoff, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kCrossWindowTabGroupOperations, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kDebugToolbarPositioning, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kDefaultBrowserPromoAndroid2, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kDefaultBrowserPromoAndroid2);
+ BASE_FEATURE(kDefaultBrowserPromoEntryPoint, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kDefaultBrowserPromoFre, base::FEATURE_ENABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_DISABLED(kDefaultBrowserPromoFre);
+ BASE_FEATURE(kDeferArchivedTabModelCreation, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kDeferDetachedNativePageFreeze, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kDeferNavigationStateChanged, base::FEATURE_ENABLED_BY_DEFAULT);
+diff --git a/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java b/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java
+--- a/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java
++++ b/chrome/browser/flags/android/java/src/org/chromium/chrome/browser/flags/ChromeFeatureList.java
+@@ -1882,7 +1882,7 @@ public abstract class ChromeFeatureList {
+     public static final MutableFlagWithSafeDefault sDebugToolbarPositioning =
+             newMutableFlagWithSafeDefault(DEBUG_TOOLBAR_POSITIONING, false);
+     public static final MutableFlagWithSafeDefault sDefaultBrowserPromoFre =
+-            newMutableFlagWithSafeDefault(DEFAULT_BROWSER_PROMO_FRE, true);
++            newMutableFlagWithSafeDefault(DEFAULT_BROWSER_PROMO_FRE, false);
+     public static final MutableFlagWithSafeDefault sDeferDetachedNativePageFreeze =
+             newMutableFlagWithSafeDefault(DEFER_DETACHED_NATIVE_PAGE_FREEZE, true);
+     public static final MutableFlagWithSafeDefault sDisableGridTabSwitcher =
+diff --git a/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java b/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
+--- a/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
++++ b/components/omnibox/common/android/java/src/org/chromium/components/omnibox/OmniboxFeatures.java
+@@ -275,7 +275,7 @@ public class OmniboxFeatures {
+      * AiModeButtonUiConfig}.
+      */
+     public static final CachedFlag sAim3pEntrypoint =
+-            newFlag(OmniboxFeatureList.AIM3P_ENTRYPOINT, FeatureState.ENABLED_IN_PROD);
++            newFlag(OmniboxFeatureList.AIM3P_ENTRYPOINT, FeatureState.ENABLED_IN_TEST);
+ 
+     // Shows the preview match's favicon in the status view. Originally and incorrectly called exact
+     // match. The feature string remains exact, but java code should be updated to the right name.
+diff --git a/components/omnibox/common/omnibox_features.cc b/components/omnibox/common/omnibox_features.cc
+--- a/components/omnibox/common/omnibox_features.cc
++++ b/components/omnibox/common/omnibox_features.cc
+@@ -221,6 +221,7 @@ BASE_FEATURE(kOmniboxAimOpenInNewTab, DISABLED);
+ 
+ // Enables the AIM entrypoint for third party search engines.
+ BASE_FEATURE(kAim3pEntrypoint, ENABLED);
++SET_CROMITE_FEATURE_DISABLED(kAim3pEntrypoint);
+ const base::FeatureParam<bool> kAim3pEntrypointDebug{
+     &kAim3pEntrypoint, "Aim3pEntrypointDebug", false};
+ 
+diff --git a/content/public/common/content_features.cc b/content/public/common/content_features.cc
+--- a/content/public/common/content_features.cc
++++ b/content/public/common/content_features.cc
+@@ -962,6 +962,7 @@ BASE_FEATURE(kProcessSelectionDeferringConditions,
+ // OriginAgentClusterDefaultEnable is enabled, since origin-keyed processes
+ // require origin-agent-clusters.
+ BASE_FEATURE(kOriginKeyedProcessesByDefault, base::FEATURE_DISABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_ENABLED(kOriginKeyedProcessesByDefault);
+ 
+ // When enabled, ads will not be eligible for origin-keyed processes by default.
+ // Ads can still opt into origin-keyed processes by using the
+--

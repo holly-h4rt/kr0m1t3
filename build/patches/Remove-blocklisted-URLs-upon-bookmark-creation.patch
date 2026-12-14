@@ -1,0 +1,136 @@
+From: csagan5 <32685696+csagan5@users.noreply.github.com>
+Date: Fri, 21 Aug 2020 22:39:23 +0200
+Subject: Remove blocklisted URLs upon bookmark creation
+
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+---
+ chrome/android/chrome_java_sources.gni        |  1 +
+ .../MostVisitedUrlUnblockerImpl.java          | 31 +++++++++++++++++++
+ chrome/browser/bookmarks/android/BUILD.gn     |  1 +
+ .../bookmarks/MostVisitedUrlUnblocker.java    | 17 ++++++++++
+ .../browser/bookmarks/TabBookmarker.java      | 16 ++++++++++
+ 5 files changed, 66 insertions(+)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/app/bookmarks/MostVisitedUrlUnblockerImpl.java
+ create mode 100644 chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/MostVisitedUrlUnblocker.java
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -89,6 +89,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/app/bookmarks/BookmarkEditActivity.java",
+   "java/src/org/chromium/chrome/browser/app/bookmarks/BookmarkExportOpenerImpl.java",
+   "java/src/org/chromium/chrome/browser/app/bookmarks/BookmarkFolderPickerActivity.java",
++  "java/src/org/chromium/chrome/browser/app/bookmarks/MostVisitedUrlUnblockerImpl.java",
+   "java/src/org/chromium/chrome/browser/app/download/DownloadMessageUiDelegate.java",
+   "java/src/org/chromium/chrome/browser/app/download/home/DownloadActivity.java",
+   "java/src/org/chromium/chrome/browser/app/download/home/DownloadActivityLauncher.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/bookmarks/MostVisitedUrlUnblockerImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/bookmarks/MostVisitedUrlUnblockerImpl.java
+new file mode 100644
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/bookmarks/MostVisitedUrlUnblockerImpl.java
+@@ -0,0 +1,31 @@
++// Part of the "Remove blocklisted URLs upon bookmark creation" patch, adapted to
++// the bookmarks module of Chromium 159.
++// License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
++
++package org.chromium.chrome.browser.app.bookmarks;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.build.annotations.ServiceImpl;
++import org.chromium.chrome.browser.bookmarks.MostVisitedUrlUnblocker;
++import org.chromium.chrome.browser.profiles.ProfileManager;
++import org.chromium.chrome.browser.suggestions.SuggestionsDependencyFactory;
++import org.chromium.chrome.browser.suggestions.mostvisited.MostVisitedSites;
++import org.chromium.url.GURL;
++
++/** Removes a bookmarked URL from the most visited sites blocklist. */
++@NullMarked
++@ServiceImpl(MostVisitedUrlUnblocker.class)
++public class MostVisitedUrlUnblockerImpl implements MostVisitedUrlUnblocker {
++    private @Nullable MostVisitedSites mMostVisitedSites;
++
++    @Override
++    public void removeBlocklistedUrl(GURL url) {
++        if (mMostVisitedSites == null) {
++            mMostVisitedSites =
++                    SuggestionsDependencyFactory.getInstance()
++                            .createMostVisitedSites(ProfileManager.getLastUsedRegularProfile());
++        }
++        mMostVisitedSites.removeBlocklistedUrl(url);
++    }
++}
+diff --git a/chrome/browser/bookmarks/android/BUILD.gn b/chrome/browser/bookmarks/android/BUILD.gn
+--- a/chrome/browser/bookmarks/android/BUILD.gn
++++ b/chrome/browser/bookmarks/android/BUILD.gn
+@@ -128,6 +128,7 @@ android_library("java") {
+     "java/src/org/chromium/chrome/browser/bookmarks/ShoppingAccessoryView.java",
+     "java/src/org/chromium/chrome/browser/bookmarks/ShoppingAccessoryViewBinder.java",
+     "java/src/org/chromium/chrome/browser/bookmarks/ShoppingAccessoryViewProperties.java",
++    "java/src/org/chromium/chrome/browser/bookmarks/MostVisitedUrlUnblocker.java",
+     "java/src/org/chromium/chrome/browser/bookmarks/TabBookmarker.java",
+     "java/src/org/chromium/chrome/browser/bookmarks/bar/BookmarkBar.java",
+     "java/src/org/chromium/chrome/browser/bookmarks/bar/BookmarkBarButton.java",
+diff --git a/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/MostVisitedUrlUnblocker.java b/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/MostVisitedUrlUnblocker.java
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/MostVisitedUrlUnblocker.java
+@@ -0,0 +1,17 @@
++// Part of the "Remove blocklisted URLs upon bookmark creation" patch, adapted to
++// the bookmarks module of Chromium 159.
++// License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
++
++package org.chromium.chrome.browser.bookmarks;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.url.GURL;
++
++/**
++ * Removes a bookmarked URL from the most visited sites blocklist. Implemented in chrome_java,
++ * which this module cannot depend on.
++ */
++@NullMarked
++public interface MostVisitedUrlUnblocker {
++    void removeBlocklistedUrl(GURL url);
++}
+diff --git a/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/TabBookmarker.java b/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/TabBookmarker.java
+--- a/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/TabBookmarker.java
++++ b/chrome/browser/bookmarks/android/java/src/org/chromium/chrome/browser/bookmarks/TabBookmarker.java
+@@ -27,6 +27,11 @@ import java.util.Objects;
+ import java.util.function.BiConsumer;
+ import java.util.function.Supplier;
+ 
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.profiles.ProfileManager;
++import org.chromium.base.ServiceLoaderUtil;
++import org.chromium.url.GURL;
++
+ /**
+  * Helper class for managing the UI flow for bookmarking the active tab and kicking off the backend.
+  * Shows a snackbar if a new bookmark was added. If the bookmark already exists, kicks off edit
+@@ -42,6 +47,7 @@ public class TabBookmarker {
+     private final Supplier<PriceDropNotificationManager> mPriceDropNotificationManagerSupplier;
+     private final Supplier<Boolean> mBookmarkBarVisibilitySupplier;
+     private final BiConsumer<BookmarkId, Tab> mSaveBookmarkOfflineCallback;
++    private @Nullable MostVisitedUrlUnblocker mUrlUnblocker;
+ 
+     /**
+      * Constructor.
+@@ -144,6 +150,16 @@ public class TabBookmarker {
+             return;
+         }
+ 
++	    // remove blocklisted URL from most visited sites
++	    if (mUrlUnblocker == null) {
++            // MostVisitedSites is in chrome_java: see MostVisitedUrlUnblockerImpl.
++            mUrlUnblocker = ServiceLoaderUtil.maybeCreate(MostVisitedUrlUnblocker.class);
++        }
++        if (mUrlUnblocker != null) {
++            for (Tab tabToBookmark : tabsToBookmark)
++                mUrlUnblocker.removeBlocklistedUrl(tabToBookmark.getOriginalUrl());
++        }
++
+         // Defense in depth against the UI being erroneously enabled.
+         final BookmarkModel bookmarkModel = mBookmarkModelSupplier.get();
+         if (bookmarkModel == null || !bookmarkModel.isEditBookmarksEnabled()) {
+--

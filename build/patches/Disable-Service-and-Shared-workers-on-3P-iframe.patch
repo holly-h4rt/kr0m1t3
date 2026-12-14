@@ -1,0 +1,103 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Sun, 5 Nov 2023 18:05:19 +0000
+Subject: Disable Service and Shared workers on 3P iframe
+
+Disabled by default due https://bugs.chromium.org/p/chromium/issues/detail?id=1147281
+Workers can be reenabled per top-site-url using "Allow 3P Cookies"
+("Block 3P Cookies" in ui to off) in site settings
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../content_settings_utils.cc                 | 68 +++++++++++++++++--
+ 1 file changed, 63 insertions(+), 5 deletions(-)
+
+diff --git a/components/embedder_support/content_settings_utils.cc b/components/embedder_support/content_settings_utils.cc
+--- a/components/embedder_support/content_settings_utils.cc
++++ b/components/embedder_support/content_settings_utils.cc
+@@ -71,12 +71,43 @@ content::AllowServiceWorkerResult AllowServiceWorker(
+       first_party_url, first_party_url, ContentSettingsType::JAVASCRIPT, &info);
+   bool allow_javascript = setting == CONTENT_SETTING_ALLOW;
+ 
+-  // Check if cookies/storage are allowed.
++  // We need to manually create a cookie_partition_key without a nonce since
++  // nonced contexts (e.g. FencedFrames or Credentialless iFrames) do not have
++  // unpartitioned cookie access, BUT may allow Service Workers. This nonceless
++  // cookie_partition_key allows this function to return the correct result for
++  // such contexts.
++  std::optional<const net::CookiePartitionKey> cookie_partition_key =
++      net::CookiePartitionKey::FromStorageKeyComponents(
++          storage_key.top_level_site(),
++          net::CookiePartitionKey::BoolToAncestorChainBit(
++              storage_key.IsThirdPartyContext()),
++          /*nonce=*/std::nullopt);
++
++  // Check if cookies are allowed. Storage Access API grants and Top-Level
++  // Storage Access API grants may only be considered if storage is partitioned
++  // (or if Storage Access API is intended to grant access to storage - which is
++  // a deviation from the spec, but at least one embedder wants that ability).
+   // TODO(crbug.com/40247160): Consider whether the following check should
+   // also consider the third-party cookie user bypass override.
+-  bool allow_cookies = cookie_settings->IsAnyStorageAccessAllowed(
++  content_settings::CookieSettingsBase::CookieSettingWithMetadata
++      cookie_settings_metadata;
++
++  bool allow_cookies = cookie_settings->IsFullCookieAccessAllowed(
+       scope, site_for_cookies, top_frame_origin, net::CookieSettingOverrides(),
+-      storage_key.ToCookiePartitionKey());
++      cookie_partition_key,
++
++      &cookie_settings_metadata);
++
++  if (!allow_cookies && (!top_frame_origin.has_value()
++        || !top_frame_origin->IsSameOriginWith(scope))) {
++    return content::AllowServiceWorkerResult::No();
++  }
++
++  // Allow storage when --test-third-party-cookie-phaseout is used, but ensure
++  // that only partitioned storage is available. This developer flag is meant to
++  // simulate Chrome's behavior when 3P cookies are turned down to help
++  // developers test their site.
++  // (^^^^ removed code)
+ 
+   return content::AllowServiceWorkerResult::FromPolicy(!allow_javascript,
+                                                        !allow_cookies);
+@@ -92,9 +123,36 @@ bool AllowSharedWorker(
+     int render_process_id,
+     int render_frame_id,
+     const content_settings::CookieSettings* cookie_settings) {
+-  bool allow = cookie_settings->IsAnyStorageAccessAllowed(
++  content_settings::CookieSettingsBase::CookieSettingWithMetadata
++      cookie_settings_metadata;
++
++  // We need to manually create a cookie_partition_key without a nonce since
++  // nonced contexts (e.g. FencedFrames or Credentialless iFrames) do not have
++  // unpartitioned cookie access, BUT may allow Shared Workers. This nonceless
++  // cookie_partition_key allows this function to return the correct result for
++  // such contexts.
++  std::optional<const net::CookiePartitionKey> cookie_partition_key =
++      net::CookiePartitionKey::FromStorageKeyComponents(
++          storage_key.top_level_site(),
++          net::CookiePartitionKey::BoolToAncestorChainBit(
++              storage_key.IsThirdPartyContext()),
++          /*nonce=*/std::nullopt);
++
++  bool allow = cookie_settings->IsFullCookieAccessAllowed(
+       worker_url, site_for_cookies, top_frame_origin,
+-      net::CookieSettingOverrides(), storage_key.ToCookiePartitionKey());
++      net::CookieSettingOverrides(), cookie_partition_key,
++      &cookie_settings_metadata);
++
++  if (!allow && (!top_frame_origin.has_value()
++        || !top_frame_origin->IsSameOriginWith(worker_url))) {
++    return false;
++  }
++
++  // Allow storage when --test-third-party-cookie-phaseout is used, but ensure
++  // that only partitioned storage is available. This developer flag is meant to
++  // simulate Chrome's behavior when 3P cookies are turned down to help
++  // developers test their site.
++  // (^^^^ removed code)
+ 
+   content_settings::PageSpecificContentSettings::SharedWorkerAccessed(
+       render_process_id, render_frame_id, worker_url, name, storage_key,
+--

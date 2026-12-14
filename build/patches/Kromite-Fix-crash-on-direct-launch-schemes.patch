@@ -1,0 +1,36 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 22:06:13 +0000
+Subject: Fix crash on direct launch schemes
+
+Cromite-Branding rejects every navigation that uses the direct launch
+schemes (google-chrome:, chromium:) by replacing "if (initiator_document)"
+with "if ((true))", but the block still calls
+initiator_document->GetProcess(). When such a URL comes from the operating
+system (command line or another application), there is no initiator
+document and the browser process dereferences a null pointer.
+
+Keep rejecting the navigation, and only report the bad message when there
+is an initiator document.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/chrome_content_browser_client.cc | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -7648,8 +7648,10 @@ bool ChromeContentBrowserClient::HandleExternalProtocol(
+     // un-blocked direct launch scheme from a renderer document indicates a
+     // compromised renderer.
+     if ((true)) {
+-      bad_message::ReceivedBadMessage(initiator_document->GetProcess(),
+-                                      bad_message::CCBC_GOOGLE_CHROME_SCHEME);
++      if (initiator_document) {
++        bad_message::ReceivedBadMessage(initiator_document->GetProcess(),
++                                        bad_message::CCBC_GOOGLE_CHROME_SCHEME);
++      }
+       return false;
+     }
+ 
+--

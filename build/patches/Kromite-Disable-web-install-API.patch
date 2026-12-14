@@ -1,0 +1,45 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:40:13 +0000
+Subject: Disable web install API
+
+Disable the Web Install API, which Chromium 159 enables by default on
+desktop: the <install> element (InstallElement, HTMLInstallElement,
+InstallResultEvent, oninstallresult) and navigator.install()
+(WebAppInstallation).
+
+Both let a page start the installation of a web app. The browser side
+(WebInstallService) is only bound when one of the two features is enabled,
+so it stays unreachable as well.
+
+The runtime features go back to their pre-stable status (test, as in
+Chromium 153), which also turns the matching base features off by default.
+They can be enabled again with the web-app-install-element and
+web-app-installation-api flags in chrome://flags.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../blink/renderer/platform/runtime_enabled_features.json5    | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -4068,7 +4068,7 @@
+         "Android": "",
+         "iOS": "",
+         "Fuchsia": "",
+-        "default": "stable",
++        "default": "test", // disabled by default, see web-app-install-element flag
+       },
+       public: true,
+     },
+@@ -7494,7 +7494,7 @@
+         "Android": "",
+         "iOS": "",
+         "Fuchsia": "",
+-        "default": "stable",
++        "default": "test", // disabled by default, see web-app-installation-api flag
+       },
+       public: true,
+     },
+--

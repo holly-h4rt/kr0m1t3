@@ -1,0 +1,99 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Mon, 17 Apr 2023 12:43:19 +0000
+Subject: Remove detection of captive portals
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/BUILD.gn                           |  2 +-
+ .../net/profile_network_context_service.cc        |  2 +-
+ chrome/browser/ssl/BUILD.gn                       |  2 +-
+ .../ssl/chrome_security_blocking_page_factory.cc  | 15 ---------------
+ .../ui/webui/chrome_web_contents_handler.h        |  3 ++-
+ components/captive_portal/core/features.gni       |  2 +-
+ 6 files changed, 6 insertions(+), 20 deletions(-)
+
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1582,7 +1582,7 @@ source_set("core") {
+       "//chrome/browser/apps/app_service/publishers",
+       "//chrome/browser/apps/link_capturing",
+       "//chrome/browser/badging",
+-      "//chrome/browser/captive_portal",
++      #"//chrome/browser/captive_portal",
+       "//chrome/browser/child_module",
+       "//chrome/browser/device_api",
+       "//chrome/browser/device_api:impl",
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -646,7 +646,7 @@ void ProfileNetworkContextService::ConfigureNetworkContextParams(
+ void ProfileNetworkContextService::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(embedder_support::kAlternateErrorPagesEnabled,
+-                                true);
++                                false);
+   registry->RegisterBooleanPref(prefs::kQuicAllowed, true);
+   registry->RegisterBooleanPref(prefs::kGloballyScopeHTTPAuthCacheEnabled,
+                                 false);
+diff --git a/chrome/browser/ssl/BUILD.gn b/chrome/browser/ssl/BUILD.gn
+--- a/chrome/browser/ssl/BUILD.gn
++++ b/chrome/browser/ssl/BUILD.gn
+@@ -324,7 +324,7 @@ if (!is_android) {
+       "//base",
+       "//build:branding_buildflags",
+       "//chrome/browser:chrome_content_browser_client",
+-      "//chrome/browser/captive_portal",
++      #"//chrome/browser/captive_portal",
+       "//chrome/browser/interstitials:idn_test_support",
+       "//chrome/browser/interstitials:test_support",
+       "//chrome/browser/net",
+diff --git a/chrome/browser/ssl/chrome_security_blocking_page_factory.cc b/chrome/browser/ssl/chrome_security_blocking_page_factory.cc
+--- a/chrome/browser/ssl/chrome_security_blocking_page_factory.cc
++++ b/chrome/browser/ssl/chrome_security_blocking_page_factory.cc
+@@ -82,21 +82,6 @@ EnterpriseManaged g_is_enterprise_managed_for_testing =
+ // CaptivePortalBlockingPage to be invoked when the user has pressed the
+ // connect button.
+ void OpenLoginPage(content::WebContents* web_contents) {
+-#if !BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+-  // OpenLoginTabForWebContents() is not available on Android (the only
+-  // platform on which captive portal detection is not enabled). Simply open
+-  // the platform's portal detection URL in a new tab.
+-  const std::string url = security_interstitials::GetCaptivePortalServerUrl(
+-      base::android::AttachCurrentThread());
+-  content::OpenURLParams params =
+-      content::OpenURLParams::CreateBrowserInitiated(
+-          GURL(url), ui::mojom::WindowOpenDisposition::kNewForegroundTab,
+-          ui::PAGE_TRANSITION_LINK);
+-  web_contents->OpenURL(params, /*navigation_handle_callback=*/{});
+-#else
+-  ChromeSecurityBlockingPageFactory::OpenLoginTabForWebContents(web_contents,
+-                                                                true);
+-#endif  // !BUILDFLAG(ENABLE_CAPTIVE_PORTAL_DETECTION)
+ }
+ 
+ std::unique_ptr<ContentMetricsHelper> CreateMetricsHelperAndStartRecording(
+diff --git a/chrome/browser/ui/webui/chrome_web_contents_handler.h b/chrome/browser/ui/webui/chrome_web_contents_handler.h
+--- a/chrome/browser/ui/webui/chrome_web_contents_handler.h
++++ b/chrome/browser/ui/webui/chrome_web_contents_handler.h
+@@ -43,7 +43,8 @@ class ChromeWebContentsHandler
+   void OnDialogWebContentsCreated(content::WebContents* web_contents) override;
+ 
+  private:
+-  const captive_portal::CaptivePortalWindowType captive_portal_window_type_;
++  [[maybe_unused]] const captive_portal::CaptivePortalWindowType
++      captive_portal_window_type_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_WEBUI_CHROME_WEB_CONTENTS_HANDLER_H_
+diff --git a/components/captive_portal/core/features.gni b/components/captive_portal/core/features.gni
+--- a/components/captive_portal/core/features.gni
++++ b/components/captive_portal/core/features.gni
+@@ -6,5 +6,5 @@ import("//build/config/compiler/compiler.gni")
+ 
+ # Please keep features in alphabetical order.
+ declare_args() {
+-  enable_captive_portal_detection = !is_android && !is_ios && !is_castos
++  enable_captive_portal_detection = false
+ }
+--

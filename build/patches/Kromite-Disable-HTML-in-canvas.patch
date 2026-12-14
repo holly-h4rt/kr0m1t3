@@ -1,0 +1,34 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:39:12 +0000
+Subject: Disable HTML-in-canvas
+
+Disable the HTML-in-canvas API (CanvasDrawElement), which Chromium 159
+enables by default: drawElementImage(), captureElementImage(),
+texElementSubImage2D(), GPUQueue.drawElementImageToTexture(), ElementImage
+and the related paint events.
+
+It lets a page rasterize arbitrary HTML elements into a canvas and read the
+pixels back, a new fingerprinting surface that Cromite does not expose.
+
+The runtime feature goes back to its pre-stable status (experimental, as in
+Chromium 153). It can be enabled again with the canvas-draw-element flag in
+chrome://flags.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../blink/renderer/platform/runtime_enabled_features.json5      | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/platform/runtime_enabled_features.json5 b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -1133,7 +1133,7 @@
+       // Note the API name has changed to `drawElementImage`.
+       name: "CanvasDrawElement",
+       origin_trial_feature_name: "HTMLInCanvas",
+-      status: "stable",
++      status: "experimental", // disabled by default, see canvas-draw-element flag
+     },
+     {
+       name: "CanvasFloatingPoint",
+--

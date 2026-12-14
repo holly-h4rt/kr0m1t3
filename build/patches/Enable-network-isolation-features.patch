@@ -1,0 +1,84 @@
+From: csagan5 <32685696+csagan5@users.noreply.github.com>
+Date: Thu, 10 Dec 2020 21:52:35 +0100
+Subject: Enable network isolation features
+
+Enable SplitCacheByNetworkIsolationKey, kSplitHostCacheByNetworkIsolationKey,
+kPartitionConnectionsByNetworkIsolationKey, kPartitionHttpServerPropertiesByNetworkIsolationKey,
+kPartitionSSLSessionsByNetworkIsolationKey, PartitionExpectCTStateByNetworkIsolationKey,
+PartitionNelAndReportingByNetworkIsolationKey, kSplitCacheByNavigationInitiator
+
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+---
+ chrome/browser/net/profile_network_context_service.cc    | 4 ++--
+ .../features_cc/Enable-network-isolation-features.inc    | 7 +++++++
+ .../features_cc/Enable-network-isolation-features.inc    | 1 +
+ net/http/http_cache.cc                                   | 9 ++++++++-
+ 4 files changed, 18 insertions(+), 3 deletions(-)
+ create mode 100644 cromite_flags/net/base/features_cc/Enable-network-isolation-features.inc
+ create mode 100644 cromite_flags/services/network/public/cpp/features_cc/Enable-network-isolation-features.inc
+
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -470,8 +470,8 @@ bool GetHttpCacheBackendResetParam(
+   experiment_parts.push_back(kDiskCacheExperimentNameNone);
+   // SplitCacheByIncludeCredentials experiment:
+   experiment_parts.push_back(credentials_field_trial
+-                                 ? credentials_field_trial->group_name()
+-                                 : kDiskCacheExperimentNameNone);
++                                 ? "EnableFeatureForTests"
++                                 : "EnableFeatureForTests");
+ 
+   // Add the disk cache backend experiment group if active, and the
+   // DiskCacheBackendResetCacheOnGroupChange param is true.
+diff --git a/cromite_flags/net/base/features_cc/Enable-network-isolation-features.inc b/cromite_flags/net/base/features_cc/Enable-network-isolation-features.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/net/base/features_cc/Enable-network-isolation-features.inc
+@@ -0,0 +1,7 @@
++SET_CROMITE_FEATURE_ENABLED(kSplitCodeCacheByNetworkIsolationKey);
++SET_CROMITE_FEATURE_ENABLED(kPartitionConnectionsByNetworkIsolationKey);
++
++SET_CROMITE_FEATURE_ENABLED(kSplitCacheByIncludeCredentials);
++
++// enable http cache partition
++SET_CROMITE_FEATURE_ENABLED(kSplitCacheByNetworkIsolationKey);
+diff --git a/cromite_flags/services/network/public/cpp/features_cc/Enable-network-isolation-features.inc b/cromite_flags/services/network/public/cpp/features_cc/Enable-network-isolation-features.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/services/network/public/cpp/features_cc/Enable-network-isolation-features.inc
+@@ -0,0 +1 @@
++SET_CROMITE_FEATURE_ENABLED(kSplitAuthCacheByNetworkIsolationKey);
+diff --git a/net/http/http_cache.cc b/net/http/http_cache.cc
+--- a/net/http/http_cache.cc
++++ b/net/http/http_cache.cc
+@@ -850,6 +850,11 @@ std::optional<std::string> HttpCache::GenerateCacheKey(
+       const bool is_cross_site_main_frame_navigation =
+           is_mainframe_navigation && initiator.has_value() &&
+           !net::SchemefulSite::IsSameSite(*initiator, url::Origin::Create(url));
++      if (is_cross_site_main_frame_navigation) {
++        // disable cache for cross-site main frame navigation
++        // LOG(INFO) << "---initiator_site cs=" << base::StrCat({"ni_", initiator->Serialize(), " "});
++        return std::nullopt;
++      }
+       const std::string_view cross_site_prefix =
+           is_cross_site_main_frame_navigation
+               ? kCrossSiteMainFrameNavigationPrefix
+@@ -881,13 +886,15 @@ std::optional<std::string> HttpCache::GenerateCacheKey(
+   // Strip out the reference, username, and password sections of the URL and
+   // concatenate with the credential_key, the post_key, and the network
+   // isolation key if we are splitting the cache.
+-  return base::StrCat({
++  auto key = base::StrCat({
+       credential_prefix,
+       base::NumberToString(upload_data_identifier.value_or(0)),
+       "/",
+       isolation_key,
+       include_url ? HttpUtil::SpecForRequest(url) : "",
+   });
++  // LOG(INFO) << "---key=" << key;
++  return key;
+ }
+ 
+ // static
+--

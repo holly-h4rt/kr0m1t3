@@ -1,0 +1,168 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:45:15 +0000
+Subject: Use Kromite URLs for updates, filters and help
+
+Point the update check, the ad block filters, the component updater and the
+help and documentation links to the Kromite GitHub repository and its GitHub
+Pages site instead of the Cromite ones.
+
+- releases (update check and APK download): github.com/askanen/kromite/releases
+- filters: askanen.github.io/kromite/filters/ and the experimental list in
+  tools/filters of the repository
+- components: askanen.github.io/kromite/components/query4_0.json
+- issues page used by the help menu entry, project link of the About page and
+  the documentation links of the first run screen and the ad block settings
+
+The release file names and the tag convention (v<version>-<commit>) are those
+of Cromite. Cromite signing key hash of the downloaded components is unchanged.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/android/java/res/values/values.xml                   | 2 +-
+ .../browser/omaha/inline/BromiteInlineUpdateController.java | 4 ++--
+ chrome/browser/adblock/android/adblock_strings.grd          | 2 +-
+ .../resources/settings/adblock_page/adblock_page.html       | 2 +-
+ .../cromite_android_chrome_strings_grd/Welcome-screen.grdp  | 6 +++---
+ chrome/browser/ui/chrome_pages.cc                           | 2 +-
+ chrome/common/url_constants.h                               | 4 ++--
+ components/adblock/core/subscription/subscription_config.cc | 4 ++--
+ .../component_updater/component_updater_url_constants.cc    | 2 +-
+ 9 files changed, 14 insertions(+), 14 deletions(-)
+
+diff --git a/chrome/android/java/res/values/values.xml b/chrome/android/java/res/values/values.xml
+--- a/chrome/android/java/res/values/values.xml
++++ b/chrome/android/java/res/values/values.xml
+@@ -24,7 +24,7 @@ found in the LICENSE file.
+ 
+     <string name="adblock_on">Autoupdate enabled</string>
+     <string name="adblock_off">Autoupdate disabled</string>
+-    <string name="adblock_help_url">https://github.com/uazo/cromite/blob/master/docs/BROMITE_LEGACY_ADBLOCK.md</string>
++    <string name="adblock_help_url">https://github.com/askanen/kromite/blob/master/docs/BROMITE_LEGACY_ADBLOCK.md</string>
+ 
+     <string name="proxy_title">Proxy configuration</string>
+     <string name="proxy_url">chrome://proxy</string>
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/omaha/inline/BromiteInlineUpdateController.java b/chrome/android/java/src/org/chromium/chrome/browser/omaha/inline/BromiteInlineUpdateController.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/omaha/inline/BromiteInlineUpdateController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/omaha/inline/BromiteInlineUpdateController.java
+@@ -62,8 +62,8 @@ import org.chromium.chrome.browser.endpoint_fetcher.EndpointResponse;
+ public class BromiteInlineUpdateController implements InlineUpdateController {
+ 
+     private static final String TAG = "BromiteInlineUpdateController";
+-    private final String REDIRECT_URL_PREFIX = "https://github.com/uazo/cromite/releases/download/";
+-    private static final String UPDATE_VERSION_URL = "https://github.com/uazo/cromite/releases/latest/download/";
++    private final String REDIRECT_URL_PREFIX = "https://github.com/askanen/kromite/releases/download/";
++    private static final String UPDATE_VERSION_URL = "https://github.com/askanen/kromite/releases/latest/download/";
+     private final String UPSTREAM_VERSION_URL = "";
+     public static final String VULNERABLE_VERSION_DOC_URL = "";
+ 
+diff --git a/chrome/browser/adblock/android/adblock_strings.grd b/chrome/browser/adblock/android/adblock_strings.grd
+--- a/chrome/browser/adblock/android/adblock_strings.grd
++++ b/chrome/browser/adblock/android/adblock_strings.grd
+@@ -200,7 +200,7 @@
+       <message name="IDS_ADBLOCK_SETTINGS_PRIVILEGED_FILTERS_ENABLED_SUMMARY" desc="">
+         Snippets are pieces of JavaScript code, injected by the Adblock Plus, that execute within the context of a website and combat advanced ads that circumvent ordinary blocking.
+ The functionality is ONLY allowed for the list
+-https://uazo.github.io/cromite/filters/abp-filters-anti-cv.txt
++https://askanen.github.io/kromite/filters/abp-filters-anti-cv.txt
+ which is activated by this setting.
+       </message>
+       <message name="IDS_ADBLOCK_SETTINGS_OPEN_REPO_URL_TEXT" desc="">
+diff --git a/chrome/browser/resources/settings/adblock_page/adblock_page.html b/chrome/browser/resources/settings/adblock_page/adblock_page.html
+--- a/chrome/browser/resources/settings/adblock_page/adblock_page.html
++++ b/chrome/browser/resources/settings/adblock_page/adblock_page.html
+@@ -45,7 +45,7 @@
+                 <div class="cr-secondary-text">
+                     Snippets are pieces of JavaScript code, injected by the Adblock Plus, that execute within the context of a website and combat advanced ads that circumvent ordinary blocking.
+                     The functionality is ONLY allowed for the list
+-                    <a href="https://uazo.github.io/cromite/filters/abp-filters-anti-cv.txt">abp-filters-anti-cv.txt</a>
++                    <a href="https://askanen.github.io/kromite/filters/abp-filters-anti-cv.txt">abp-filters-anti-cv.txt</a>
+                     which is activated by this setting.
+                     <br><a href="https://gitlab.com/eyeo/anti-cv/abp-filters-anti-cv">Open ABP anti-circumvention filter list repo</a>
+                     <br><a href="https://developers.eyeo.com/snippets/snippets-overview">Open ABP Snippets Overview</a>
+diff --git a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Welcome-screen.grdp b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Welcome-screen.grdp
+--- a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Welcome-screen.grdp
++++ b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Welcome-screen.grdp
+@@ -13,13 +13,13 @@ The following checkbox controls instead <ph name="BEGIN_PRIVACY_LINK3">&lt;PRIVA
+     </message>
+ 
+     <message name="IDS_PRIVACY_LINK1" desc="URL for Bromite wiki page about ad blocking" translateable="false">
+-        https://github.com/uazo/cromite/blob/master/docs/ADBLOCKING.md
++        https://github.com/askanen/kromite/blob/master/docs/ADBLOCKING.md
+     </message>
+     <message name="IDS_PRIVACY_LINK2" desc="URL for privacy policy for the ad block updater" translateable="false">
+-        https://github.com/uazo/cromite/blob/master/docs/PRIVACY_POLICY.md
++        https://github.com/askanen/kromite/blob/master/docs/PRIVACY_POLICY.md
+     </message>
+     <message name="IDS_PRIVACY_LINK3" desc="URL for Bromite wiki page about automatic updates" translateable="false">
+-        https://github.com/uazo/cromite/blob/master/docs/AUTOMATIC_UPDATES.md
++        https://github.com/askanen/kromite/blob/master/docs/AUTOMATIC_UPDATES.md
+     </message>
+     <message name="IDS_PRIVACY_LINK4" desc="URL for privacy policy for the Bromite auto updater" translateable="false">
+         https://docs.github.com/en/github/site-policy/github-privacy-statement#github-pages
+diff --git a/chrome/browser/ui/chrome_pages.cc b/chrome/browser/ui/chrome_pages.cc
+--- a/chrome/browser/ui/chrome_pages.cc
++++ b/chrome/browser/ui/chrome_pages.cc
+@@ -145,7 +145,7 @@ void ShowHelpImpl(BrowserWindowInterface* browser,
+                   Profile* profile,
+                   HelpSource source) {
+   if (source == HelpSource::kWebUI) {
+-    GURL url = GURL("https://github.com/uazo/cromite/issues");
++    GURL url = GURL("https://github.com/askanen/kromite/issues");
+     if (browser) {
+       ShowSingletonTab(browser, url);
+     } else {
+diff --git a/chrome/common/url_constants.h b/chrome/common/url_constants.h
+--- a/chrome/common/url_constants.h
++++ b/chrome/common/url_constants.h
+@@ -106,7 +106,7 @@ inline constexpr char kChromeHelpViaMenuURL[] =
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+ inline constexpr char kChromeHelpViaWebUIURL[] =
+-    "https://github.com/uazo/cromite/issues";
++    "https://github.com/askanen/kromite/issues";
+ #if BUILDFLAG(IS_CHROMEOS)
+ inline constexpr char kChromeOsHelpViaWebUIURL[] =
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+@@ -170,7 +170,7 @@ inline constexpr char kChromeUIUntrustedNewTabPageUrl[] =
+     "chrome-untrusted://new-tab-page/";
+ 
+ // The URL for the Chromium project used in the About dialog.
+-inline constexpr char16_t kChromiumProjectURL[] = u"https://www.cromite.org/";
++inline constexpr char16_t kChromiumProjectURL[] = u"https://github.com/askanen/kromite";
+ #if BUILDFLAG(IS_CHROMEOS)
+ static_assert(std::u16string_view(kChromiumProjectURL) ==
+               ash::chrome_external_urls::kChromiumProjectURL);
+diff --git a/components/adblock/core/subscription/subscription_config.cc b/components/adblock/core/subscription/subscription_config.cc
+--- a/components/adblock/core/subscription/subscription_config.cc
++++ b/components/adblock/core/subscription/subscription_config.cc
+@@ -31,7 +31,7 @@ namespace {
+ int g_port_for_testing = 0;
+ 
+ std::string GetHost() {
+-  GURL url("https://uazo.github.io/cromite/filters/");
++  GURL url("https://askanen.github.io/kromite/filters/");
+   if (!g_port_for_testing) {
+     return url.spec();
+   }
+@@ -287,7 +287,7 @@ const std::vector<KnownSubscriptionInfo>& config::GetKnownSubscriptions() {
+        SubscriptionUiVisibility::Visible,
+        SubscriptionFirstRunBehavior::SubscribeAtFirstRun,
+        SubscriptionPrivilegedFilterStatus::AllowedAndChecked},
+-      {GURL("https://raw.githubusercontent.com/uazo/cromite/master/tools/filters/experimental-cromite-filters.txt"),
++      {GURL("https://raw.githubusercontent.com/askanen/kromite/master/tools/filters/experimental-cromite-filters.txt"),
+        "Kromite experimental filters",
+        {},
+        SubscriptionUiVisibility::Visible,
+diff --git a/components/component_updater/component_updater_url_constants.cc b/components/component_updater/component_updater_url_constants.cc
+--- a/components/component_updater/component_updater_url_constants.cc
++++ b/components/component_updater/component_updater_url_constants.cc
+@@ -15,7 +15,7 @@ namespace component_updater {
+ // The value of |kDefaultUrlSource| can be overridden with
+ // --component-updater=url-source=someurl.
+ const char kUpdaterJSONDefaultUrl[] =
+-    "https://uazo.github.io/cromite/components/query4_0.json";
++    "https://askanen.github.io/kromite/components/query4_0.json";
+ 
+ const char kUpdaterJSONFallbackUrl[] =
+     "about:blank";
+--

@@ -1,0 +1,83 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 17:20:18 +0000
+Subject: Fix the tab crash on Windows
+
+Every tab crashed on Windows 10 and 11 with STATUS_ACCESS_VIOLATION
+(issue #3), chrome:// pages included.
+
+The fonts fingerprinting mitigation of Cromite reads the GDI family name
+of each allowed font through fDWriteFont and, as a fallback,
+fDWriteFontFamily of Skia's DWriteFontTypeface. Since Skia commit
+d77d6f6e110d ("[DWriteFont] Avoid enumerating all TTC faces"), in
+Chromium 159, the typefaces made from a stream on Windows 10 and later
+only have fDWriteFontFace3: both pointers are null, and the renderer
+crashed as soon as it drew text. Renderers always use such typefaces
+since the font data service is always on.
+
+Read the name from fDWriteFontFace3 when it is set, from fDWriteFont
+otherwise, and fall back to Skia's own family name. The previous code
+also replaced the name found by the fallback with an empty string; this
+is fixed as well.
+
+A workaround for builds without this fix:
+--disable-features=FontsFingerprintMitigation
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ skia/ext/skia_utils_win.cc | 40 ++++++++++++++++++++++++--------------
+ 1 file changed, 25 insertions(+), 15 deletions(-)
+
+diff --git a/skia/ext/skia_utils_win.cc b/skia/ext/skia_utils_win.cc
+--- a/skia/ext/skia_utils_win.cc
++++ b/skia/ext/skia_utils_win.cc
+@@ -369,24 +369,34 @@ void CreateBitmapHeaderForXRGB888(int width,
+   CreateBitmapHeaderWithColorDepth(width, height, 32, hdr);
+ }
+ 
+-void DWriteFontTypeface_GetGDIFamilyName(SkTypeface* typeface, SkString* familyName) {
+-  DWriteFontTypeface* tf = reinterpret_cast<DWriteFontTypeface*>(typeface);
+-  SkString localSkGDIName;
+-  SkTScopedComPtr<IDWriteLocalizedStrings> familyNames;
++void DWriteFontTypeface_GetGDIFamilyName(SkTypeface* typeface,
++                                         SkString* familyName) {
++  // Kromite: since Chromium 159, Skia makes the typefaces of a stream on
++  // Windows 10 and later with fDWriteFontFace3 only: fDWriteFont and
++  // fDWriteFontFamily are null, and reading them crashed every renderer.
++  // Only DWriteFontTypeface instances reach this point on Windows.
++  if (!typeface || !familyName) {
++    return;
++  }
++  DWriteFontTypeface* tf = static_cast<DWriteFontTypeface*>(typeface);
++  SkTScopedComPtr<IDWriteLocalizedStrings> names;
+   BOOL exists = FALSE;
+-  if (FAILED(tf->fDWriteFont->GetInformationalStrings(
+-                  DWRITE_INFORMATIONAL_STRING_WIN32_FAMILY_NAMES,
+-                  &familyNames,
+-                  &exists)) ||
+-      !exists ||
+-      FAILED(sk_get_locale_string(familyNames.get(), nullptr, &localSkGDIName)))
+-  {
+-      HRV(tf->fDWriteFontFamily->GetFamilyNames(&familyNames));
+-      sk_get_locale_string(familyNames.get(), nullptr/*fMgr->fLocaleName.get()*/, familyName);
++  HRESULT hr = E_FAIL;
++  if (tf->fDWriteFontFace3) {
++    hr = tf->fDWriteFontFace3->GetInformationalStrings(
++        DWRITE_INFORMATIONAL_STRING_WIN32_FAMILY_NAMES, &names, &exists);
++  } else if (tf->fDWriteFont) {
++    hr = tf->fDWriteFont->GetInformationalStrings(
++        DWRITE_INFORMATIONAL_STRING_WIN32_FAMILY_NAMES, &names, &exists);
+   }
+-  if (familyName) {
+-      *familyName = localSkGDIName;
++  SkString gdi_name;
++  if (SUCCEEDED(hr) && exists &&
++      SUCCEEDED(sk_get_locale_string(names.get(), nullptr, &gdi_name))) {
++    *familyName = gdi_name;
++    return;
+   }
++  // Skia's own family name handles both kinds of typeface.
++  typeface->getFamilyName(familyName);
+ }
+ 
+ base::win::ScopedGDIObject<HBITMAP> CreateHBitmapXRGB8888(int width,
+--

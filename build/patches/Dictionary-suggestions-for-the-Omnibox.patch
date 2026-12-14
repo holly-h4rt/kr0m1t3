@@ -1,0 +1,188 @@
+From: csagan5 <32685696+csagan5@users.noreply.github.com>
+Date: Sat, 19 Mar 2022 10:53:24 +0100
+Subject: Dictionary suggestions for the Omnibox
+
+Revert "Disable Dictionary suggestions for the Omnibox"
+
+This reverts commit d3ec2b2d25066ec089f8351a44b919ded4270e83.
+
+Original License: BSD-3-Clause - https://spdx.org/licenses/BSD-3-Clause.html
+License: GPL-3.0-only - https://spdx.org/licenses/GPL-3.0-only.html
+---
+ chrome/android/java/res/layout/url_bar.xml    |  1 +
+ .../browser/omnibox/LocationBarMediator.java  | 30 ++++++++++++++-----
+ .../chrome/browser/omnibox/UrlBar.java        | 27 +++++++++++++++++
+ .../browser/omnibox/UrlBarViewBinder.java     |  1 +
+ 4 files changed, 52 insertions(+), 7 deletions(-)
+
+diff --git a/chrome/android/java/res/layout/url_bar.xml b/chrome/android/java/res/layout/url_bar.xml
+--- a/chrome/android/java/res/layout/url_bar.xml
++++ b/chrome/android/java/res/layout/url_bar.xml
+@@ -16,6 +16,7 @@ found in the LICENSE file.
+     android:singleLine="true"
+     android:imeOptions="actionGo|flagNoExtractUi|flagNoFullscreen"
+     android:textAppearance="@style/TextAppearance.SearchBoxText"
++    android:inputType="textUri"
+     android:hint="@string/omnibox_empty_hint"
+     android:textAlignment="viewStart"
+     android:importantForAutofill="no"
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
+@@ -902,7 +902,7 @@ public class LocationBarMediator
+             // a new session. Ensure all components bind to the active session and UrlBar requests
+             // focus.
+             if (session.isSessionActive()) {
+-                beginOrResumeInput(/* activateNewSession= */ false);
++                beginOrResumeInput(/* activateNewSession= */ false, /* wasFocus */ false);
+                 if (!mUrlCoordinator.hasFocus()) {
+                     mUrlFocusedWithoutAnimations = true;
+                     mUrlCoordinator.requestFocus();
+@@ -1374,7 +1374,7 @@ public class LocationBarMediator
+                 // Existing text (e.g. if the user pasted via the fakebox) from the fake box
+                 // should be restored after toggling the focus.
+                 if (mCurrentInput != null && !mCurrentInput.getUserText().isEmpty()) {
+-                    beginOrResumeInput(/* activateNewSession= */ false);
++                    beginOrResumeInput(/* activateNewSession= */ false, /* wasFocus */ false);
+                 }
+             }
+ 
+@@ -1418,7 +1418,7 @@ public class LocationBarMediator
+      */
+     @EnsuresNonNullIf("mCurrentInput")
+     @VisibleForTesting
+-    void beginOrResumeInput(boolean activateNewSession) {
++    void beginOrResumeInput(boolean activateNewSession, boolean wasFocus) {
+         // Do not instantiate a new ephemeral session unless we're activating it as well.
+         var session = FuseboxSessionState.from(mLocationBarDataProvider);
+ 
+@@ -1485,6 +1485,22 @@ public class LocationBarMediator
+                 });
+ 
+         connectObservers();
++        if (wasFocus) {
++            UrlBarData data = mLocationBarDataProvider.getUrlBarData();
++            GURL url = mLocationBarDataProvider.getUrlBarData().url;
++            if (url != null && mTemplateUrlServiceSupplier.get() != null) {
++                String searchParams =
++                        mTemplateUrlServiceSupplier.get().getSearchQueryForUrl(url);
++                if (searchParams != null && !searchParams.isEmpty()) {
++                    mCurrentInput.setUserText(searchParams);
++                    data = UrlBarData.forUrlAndText(data.url, data.displayText, searchParams);
++                }
++
++            }
++            mCurrentInput.setSelection(new TextSelection(0, Integer.MAX_VALUE));
++            mUrlCoordinator.setUrlBarData(
++                    data, ScrollType.SCROLL_TO_BEGINNING, mCurrentInput.getSelection());
++        }
+         updateButtonVisibility();
+ 
+         // Serve the cached suggestions while we wait for Profile.
+@@ -1754,7 +1770,7 @@ public class LocationBarMediator
+         if (hasFocus) {
+             // Session may be pre-focused from the NTP.
+             if (mCurrentInput == null) {
+-                beginOrResumeInput(/* activateNewSession= */ true);
++                beginOrResumeInput(/* activateNewSession= */ true, /* wasFocus */ true);
+             }
+             // TODO(b/548102274): See about removing this special casing for the DisplayState. I
+             // think we should aim to remove all end/begin/suspend calls from the focus sequence,
+@@ -2345,7 +2361,7 @@ public class LocationBarMediator
+         if (actionTaken) {
+             currentInput.setAutocompleteState(AutocompleteState.ENABLED);
+             currentInput.setFocusReason(OmniboxFocusReason.FAKE_BOX_TAP);
+-            beginOrResumeInput(/* activateNewSession= */ false);
++            beginOrResumeInput(/* activateNewSession= */ false, /* wasFocus */ false);
+             mUrlCoordinator.requestFocus();
+         } else {
+             // When no action is taken, just end the input session since the omnibox won't be
+@@ -3141,9 +3157,9 @@ public class LocationBarMediator
+         // mCurrentInput here to avoid double-initializing the session if it was
+         // already started synchronously.
+         if (hadCurrentInput) {
+-            beginOrResumeInput(/* activateNewSession= */ false);
++            beginOrResumeInput(/* activateNewSession= */ false, /* wasFocus */ false);
+         } else if (mCurrentInput == null) {
+-            beginOrResumeInput(/* activateNewSession= */ true);
++            beginOrResumeInput(/* activateNewSession= */ true, /* wasFocus */ false);
+         }
+     }
+ 
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBar.java
+@@ -11,6 +11,7 @@ import android.graphics.Canvas;
+ import android.graphics.Paint;
+ import android.graphics.Rect;
+ import android.os.Build;
++import android.os.Handler;
+ import android.os.SystemClock;
+ import android.text.Editable;
+ import android.text.InputType;
+@@ -65,6 +66,7 @@ import org.chromium.components.omnibox.OmniboxFeatures;
+ import org.chromium.components.omnibox.TextSelection;
+ import org.chromium.ui.KeyboardVisibilityDelegate;
+ import org.chromium.ui.base.Clipboard;
++import org.chromium.ui.base.DeviceFormFactor;
+ import org.chromium.ui.base.KeyNavigationUtil;
+ import org.chromium.ui.display.DisplayAndroid;
+ import org.chromium.ui.display.DisplayUtil;
+@@ -149,6 +151,7 @@ public class UrlBar extends AutocompleteEditText {
+     private boolean mFocusEventEmitted;
+     private boolean mAllowFocus = true;
+     private boolean mAllowMultilineInput;
++    private boolean mPendingSelectAll;
+     private boolean mCurrentInputCanBeWrapped;
+     private boolean mUseNaturalTextIme;
+ 
+@@ -530,6 +533,18 @@ public class UrlBar extends AutocompleteEditText {
+         }
+         fixupTextDirection();
+ 
++        if (mPendingSelectAll) {
++            UrlBar sender = this;
++            new Handler().post(
++                    new Runnable() {
++                        @Override
++                        public void run() {
++                            sender.selectAll();
++                            mPendingSelectAll = false;
++                        }
++                    });
++        }
++
+         if (shouldApplyBoundsEllipsis()) {
+             // While focused for editing, clear all ellipsis overrides so the raw URL stream remains
+             // fully legible. When unfocused, append trailing ellipsis mapping against viewport
+@@ -1843,6 +1858,18 @@ public class UrlBar extends AutocompleteEditText {
+         }
+     }
+ 
++    @Override
++    public void selectAll() {
++        if (!DeviceFormFactor.isNonMultiDisplayContextOnTablet(getContext()))
++            mPendingSelectAll = true;
++        super.selectAll();
++    }
++
++    @Override
++    public int getAutofillType() {
++        return AUTOFILL_TYPE_NONE;
++    }
++
+     private void limitDisplayableLength() {
+         // To limit displayable length we replace the middle portion of the string with an ellipsis
+         // (or the end of the string when the toolbar variation is enabled). That affects only
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/UrlBarViewBinder.java
+@@ -113,6 +113,7 @@ class UrlBarViewBinder {
+                 int textLength = view.getText().length();
+                 TextSelection selection = state.selection.trimTo(textLength);
+                 view.setSelection(selection.from, selection.to);
++                view.selectAll();
+                 view.requestAccessibilityFocus();
+             }
+         } else if (propertyKey == UrlBarProperties.TEXT_WRAPPED_CALLBACK) {
+--

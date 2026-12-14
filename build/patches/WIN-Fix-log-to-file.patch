@@ -1,0 +1,159 @@
+From: uazo <uazo@users.noreply.github.com>
+Date: Fri, 14 Apr 2023 13:55:58 +0000
+Subject: WIN Fix log to file
+
+Allows log activation without opening the console window.
+Log rotation enabled by default.
+---
+ chrome/common/logging_chrome.cc | 66 +++++++++++++++++++++++++++++++++
+ chrome/common/logging_chrome.h  | 14 +++++++
+ content/app/content_main.cc     |  9 +++--
+ 3 files changed, 86 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/common/logging_chrome.cc b/chrome/common/logging_chrome.cc
+--- a/chrome/common/logging_chrome.cc
++++ b/chrome/common/logging_chrome.cc
+@@ -43,6 +43,11 @@
+ #include "chromeos/ash/components/logging/session_log.h"
+ #endif
+ 
++#if BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_WIN)
++#include "base/strings/stringprintf.h"
++#include "base/time/time.h"
++#endif
++
+ #if BUILDFLAG(IS_WIN)
+ #include <initguid.h>
+ 
+@@ -210,6 +215,53 @@ LoggingDestination DetermineLoggingDestination(
+   return LoggingDestFromCommandLine(command_line, unused);
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++bool RotateLogFile(const base::FilePath& target_path) {
++  DCHECK(!target_path.empty());
++  // If the old log file doesn't exist, do nothing.
++  if (!base::PathExists(target_path)) {
++    return true;
++  }
++
++  // Retrieve the creation time of the old log file.
++  base::File::Info info;
++  {
++    // Opens a file, only if it exists.
++    base::File fp(target_path, base::File::FLAG_OPEN | base::File::FLAG_READ);
++    if (!fp.IsValid() || !fp.GetInfo(&info)) {
++      // On failure, keep using the same file.
++      return false;
++    }
++  }
++
++  // Generate the rotated log path name from the creation time.
++  // (eg. "/home/chrome/user/log/chrome_220102-030405")
++  base::Time timestamp = info.creation_time;
++  base::FilePath rotated_path = GenerateTimestampedName(target_path, timestamp);
++
++  // Rare case: if the target path already exists, generate the alternative by
++  // incrementing the timestamp. This may happen when the Chrome restarts
++  // multiple times in a second.
++  while (base::PathExists(rotated_path)) {
++    timestamp += base::Seconds(1);
++    rotated_path = GenerateTimestampedName(target_path, timestamp);
++  }
++
++  // Rename the old log file: |target_path| => |rotated_path|.
++  // We don't use |base::Move|, since we don't consider the inter-filesystem
++  // move in this logic. The current logic depends on the fact that the ctime
++  // won't be changed after rotation, but ctime may be changed on
++  // inter-filesystem move.
++  if (!base::ReplaceFile(target_path, rotated_path, nullptr)) {
++    PLOG(ERROR) << "Failed to rotate the log files: " << target_path << " => "
++                << rotated_path;
++    return false;
++  }
++
++  return true;
++}
++#endif  // BUILDFLAG(IS_WIN)
++
+ #if BUILDFLAG(IS_CHROMEOS)
+ base::FilePath GetSessionLogFile(const base::CommandLine& command_line) {
+   return ash::GetSessionLogDir().Append(
+@@ -267,6 +319,9 @@ void InitChromeLogging(const base::CommandLine& command_line,
+       // since that will remove the newly created link instead.
+       delete_old_log_file = APPEND_TO_OLD_LOG_FILE;
+ #endif  // BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_WIN)
++      RotateLogFile(log_path);
++#endif
+     }
+   } else {
+     log_locking_state = DONT_LOCK_LOG_FILE;
+@@ -431,4 +486,15 @@ bool DialogsAreSuppressed() {
+   return dialogs_are_suppressed_;
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++base::FilePath GenerateTimestampedName(const base::FilePath& base_path,
++                                       base::Time timestamp) {
++  base::Time::Exploded exploded;
++  timestamp.UTCExplode(&exploded);
++  return base_path.InsertBeforeExtensionASCII(base::StringPrintf(
++      "_%02d%02d%02d-%02d%02d%02d", exploded.year % 100, exploded.month,
++      exploded.day_of_month, exploded.hour, exploded.minute, exploded.second));
++}
++#endif  // BUILDFLAG(IS_WIN)
++
+ }  // namespace logging
+diff --git a/chrome/common/logging_chrome.h b/chrome/common/logging_chrome.h
+--- a/chrome/common/logging_chrome.h
++++ b/chrome/common/logging_chrome.h
+@@ -8,6 +8,10 @@
+ #include "base/logging/logging_settings.h"
+ #include "build/build_config.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "base/time/time.h"
++#endif
++
+ namespace base {
+ class CommandLine;
+ class FilePath;
+@@ -43,6 +47,16 @@ base::FilePath GetLogFileName(const base::CommandLine& command_line);
+ // otherwise.
+ bool DialogsAreSuppressed();
+ 
++#if BUILDFLAG(IS_WIN)
++// Allow external calls to the internal method for testing.
++bool RotateLogFile(const base::FilePath& target_path);
++
++// Inserts timestamp before file extension (if any) in the form
++// "_yymmdd-hhmmss".
++base::FilePath GenerateTimestampedName(const base::FilePath& base_path,
++                                       base::Time timestamp);
++#endif  // BUILDFLAG(IS_WIN)
++
+ }  // namespace logging
+ 
+ #endif  // CHROME_COMMON_LOGGING_CHROME_H_
+diff --git a/content/app/content_main.cc b/content/app/content_main.cc
+--- a/content/app/content_main.cc
++++ b/content/app/content_main.cc
+@@ -312,10 +312,13 @@ NO_STACK_PROTECTOR int RunContentProcess(
+       // Route stdio to parent console (if any) or create one in the browser
+       // process; never create a new console window in subprocesses or if
+       // handles are being passed.
++      std::string logging_destination =
++        command_line->GetSwitchValueASCII(switches::kEnableLogging);
+       bool create_console =
+-          !IsSubprocess() && command_line->GetSwitchValueASCII(
+-                                 switches::kEnableLogging) != "handle";
+-      base::RouteStdioToConsole(create_console);
++          !IsSubprocess() && logging_destination != "handle";
++      if (logging_destination == "stderr") {
++        base::RouteStdioToConsole(create_console);
++      }
+     }
+ #endif
+ 
+--

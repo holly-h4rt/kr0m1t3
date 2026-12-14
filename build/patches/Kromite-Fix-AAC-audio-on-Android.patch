@@ -1,0 +1,36 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 12 Dec 2026 23:45:00 +0000
+Subject: Fix AAC audio on Android
+
+Cromite builds with enable_platform_aac_audio, so FFmpegAudioDecoder
+refuses AAC and MediaCodecAudioDecoder must decode it. Since Chromium
+159, StrictMediaCodecAudioDecoderSupport (enabled by default) limits
+MediaCodecAudioDecoder to encrypted AAC and xHE-AAC, which leaves plain
+AAC with no decoder: most MP4 videos fail with DECODER_ERROR_NOT_SUPPORTED
+(askanen/kromite#8).
+
+Accept unencrypted AAC in MediaCodecAudioDecoder when platform AAC is
+enabled. The feature stays enabled for Vorbis, FLAC and Opus, which
+keep their software decoders.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ media/filters/android/media_codec_audio_decoder.cc | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/media/filters/android/media_codec_audio_decoder.cc b/media/filters/android/media_codec_audio_decoder.cc
+--- a/media/filters/android/media_codec_audio_decoder.cc
++++ b/media/filters/android/media_codec_audio_decoder.cc
+@@ -100,6 +100,11 @@ void MediaCodecAudioDecoder::Initialize(const AudioDecoderConfig& config,
+       platform_codec_supported =
+           allow_clear_fallback || config.is_encrypted() ||
+           config.profile() == AudioCodecProfile::kXHE_AAC;
++#if BUILDFLAG(ENABLE_PLATFORM_AAC_AUDIO)
++      // FFmpegAudioDecoder refuses AAC when platform AAC is enabled, so
++      // MediaCodec is the only AAC decoder left: accept unencrypted AAC.
++      platform_codec_supported = true;
++#endif
+ #else
+       // Chromium embedders may desire AAC support w/o it being built-in.
+       platform_codec_supported = true;
+--

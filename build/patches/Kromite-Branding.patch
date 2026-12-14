@@ -1,0 +1,417 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:43:38 +0000
+Subject: Kromite Branding
+
+Rename the visible product name from Cromite to Kromite, in the same places
+where Cromite-Branding replaced Chromium, and credit Cromite and Bromite.
+
+The grit string replacement (replace_browser in grd_reader.py) now produces
+Kromite for Chromium, Chrome, Bromite and Cromite. The new tokens
+Cromitedontreplace and Bromitedontreplace keep the original names in the
+credits: the Android legal information summary and the desktop About page
+("Kromite is based on Cromite by uazo and on Bromite by csagan5").
+
+Also renamed: BRANDING product names, Android app label and widget titles,
+Android settings strings that are not in a .grd, the flags page labels, the
+experimental filters list label, the Android extension popup user agent token,
+the Windows product folder, message window class, process singleton mutex,
+external extensions registry key and policy keys, the Linux policy directory,
+the Dangling Markup Prevention console messages and the example user script.
+
+Internal identifiers (cromite_flags, CROMITE_* macros, Java classes,
+preference names, patch names, chrome://flags/cromite) are not renamed.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ base/win/message_window.cc                    |  2 +-
+ chrome/android/java/AndroidManifest.xml       |  2 +-
+ chrome/android/java/res/values/values.xml     |  2 +-
+ .../java/res/xml/developer_preferences.xml    |  8 +++----
+ .../values/channel_constants.xml              |  8 +++----
+ chrome/app/theme/chromium/BRANDING            |  8 +++----
+ .../external_registry_loader_win.cc           |  2 +-
+ chrome/browser/process_singleton_win.cc       |  2 +-
+ .../strings/android_chrome_strings.grd        |  2 +-
+ .../install_static/chromium_install_modes.h   |  2 +-
+ .../core/subscription/subscription_config.cc  |  2 +-
+ .../res/xml/site_settings_preferences.xml     |  2 +-
+ components/components_chromium_strings.grd    |  2 +-
+ components/policy/core/common/policy_paths.cc |  2 +-
+ .../policy/tools/generate_policy_source.py    |  2 +-
+ ...Allow-playing-videos-in-background.user.js |  2 +-
+ components/webui/flags/resources/app.ts       |  4 ++--
+ .../webui/flags/resources/experiment.ts       |  2 +-
+ extensions/browser/extension_host.cc          |  2 +-
+ .../blink/renderer/core/dom/document.cc       |  4 ++--
+ .../core/html/html_frame_element_base.cc      |  2 +-
+ .../renderer/core/html/html_iframe_element.cc |  2 +-
+ .../core/loader/frame_load_request.cc         |  2 +-
+ .../blink/renderer/core/page/frame_tree.cc    |  2 +-
+ tools/grit/grit/grd_reader.py                 | 23 ++++++++++++-------
+ 25 files changed, 50 insertions(+), 43 deletions(-)
+
+diff --git a/base/win/message_window.cc b/base/win/message_window.cc
+--- a/base/win/message_window.cc
++++ b/base/win/message_window.cc
+@@ -29,7 +29,7 @@
+ // To avoid conflicts with the macro from the Windows SDK...
+ #undef FindWindow
+ 
+-const wchar_t kMessageWindowClassName[] = L"Cromite_MessageWindow";
++const wchar_t kMessageWindowClassName[] = L"Kromite_MessageWindow";
+ 
+ namespace {
+ 
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -211,7 +211,7 @@ by a child template that "extends" this file.
+         android:gwpAsanMode="always"
+         android:icon="@drawable/ic_launcher"
+         android:roundIcon="@drawable/ic_launcher_round"
+-        android:label="Cromite"
++        android:label="Kromite"
+         android:memtagMode="async"
+         android:largeHeap="false"
+         android:manageSpaceActivity="@string/manage_space_activity"
+diff --git a/chrome/android/java/res/values/values.xml b/chrome/android/java/res/values/values.xml
+--- a/chrome/android/java/res/values/values.xml
++++ b/chrome/android/java/res/values/values.xml
+@@ -9,7 +9,7 @@ found in the LICENSE file.
+     xmlns:tools="http://schemas.android.com/tools"
+     tools:ignore="MissingTranslation">
+ 
+-    <string name="cromite_flags_title">Open Cromite flags list</string>
++    <string name="cromite_flags_title">Open Kromite flags list</string>
+     <string name="cromite_flags_url">chrome://flags/cromite</string>
+ 
+     <!-- Full Screen Constants -->
+diff --git a/chrome/android/java/res/xml/developer_preferences.xml b/chrome/android/java/res/xml/developer_preferences.xml
+--- a/chrome/android/java/res/xml/developer_preferences.xml
++++ b/chrome/android/java/res/xml/developer_preferences.xml
+@@ -14,14 +14,14 @@ found in the LICENSE file.
+         android:title="Tracing" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="enable_cromite_test_support"
+-        android:title="Enable support for cromite test"
+-        android:summary="Setting allows the activation of specific APIs used for cromite testing. Do not activate if you do not know what you are doing."
++        android:title="Enable support for kromite test"
++        android:summary="Setting allows the activation of specific APIs used for kromite testing. Do not activate if you do not know what you are doing."
+         app:featureName="enable-cromite-test-support"
+         app:needRestart="true" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="act_as_webview"
+-        android:title="Enable webview support for cromite test"
+-        android:summary="Setting allows the activation of specific APIs used for cromite testing. Do not activate if you do not know what you are doing."
++        android:title="Enable webview support for kromite test"
++        android:summary="Setting allows the activation of specific APIs used for kromite testing. Do not activate if you do not know what you are doing."
+         app:featureName="act-as-webview"
+         app:needRestart="true" />
+     <Preference
+diff --git a/chrome/android/java/res_chromium_base/values/channel_constants.xml b/chrome/android/java/res_chromium_base/values/channel_constants.xml
+--- a/chrome/android/java/res_chromium_base/values/channel_constants.xml
++++ b/chrome/android/java/res_chromium_base/values/channel_constants.xml
+@@ -7,8 +7,8 @@ found in the LICENSE file.
+ 
+ <resources xmlns:android="http://schemas.android.com/apk/res/android">
+     <!-- The application name displayed to the user. -->
+-    <string name="app_name" translatable="false">Cromite</string>
+-    <string name="bookmark_widget_title" translatable="false">Cromite bookmarks</string>
+-    <string name="search_widget_title" translatable="false">Cromite search</string>
+-    <string name="quick_action_search_widget_title" translatable="false">Cromite quick action search</string>
++    <string name="app_name" translatable="false">Kromite</string>
++    <string name="bookmark_widget_title" translatable="false">Kromite bookmarks</string>
++    <string name="search_widget_title" translatable="false">Kromite search</string>
++    <string name="quick_action_search_widget_title" translatable="false">Kromite quick action search</string>
+ </resources>
+diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -1,9 +1,9 @@
+ COMPANY_FULLNAME=The Chromium Authors
+ COMPANY_SHORTNAME=The Chromium Authors
+-PRODUCT_FULLNAME=Cromite
+-PRODUCT_SHORTNAME=Cromite
+-PRODUCT_INSTALLER_FULLNAME=Cromite Installer
+-PRODUCT_INSTALLER_SHORTNAME=Cromite Installer
++PRODUCT_FULLNAME=Kromite
++PRODUCT_SHORTNAME=Kromite
++PRODUCT_INSTALLER_FULLNAME=Kromite Installer
++PRODUCT_INSTALLER_SHORTNAME=Kromite Installer
+ COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+ MAC_BUNDLE_ID=org.chromium.Chromium
+ MAC_CREATOR_CODE=Cr24
+diff --git a/chrome/browser/extensions/external_registry_loader_win.cc b/chrome/browser/extensions/external_registry_loader_win.cc
+--- a/chrome/browser/extensions/external_registry_loader_win.cc
++++ b/chrome/browser/extensions/external_registry_loader_win.cc
+@@ -35,7 +35,7 @@ using content::BrowserThread;
+ namespace {
+ 
+ // The Registry subkey that contains information about external extensions.
+-const wchar_t kRegistryExtensions[] = L"Software\\Uazo\\Cromite\\Extensions";
++const wchar_t kRegistryExtensions[] = L"Software\\Askanen\\Kromite\\Extensions";
+ 
+ // Registry value of the key that defines the installation parameter.
+ const wchar_t kRegistryExtensionInstallParam[] = L"install_parameter";
+diff --git a/chrome/browser/process_singleton_win.cc b/chrome/browser/process_singleton_win.cc
+--- a/chrome/browser/process_singleton_win.cc
++++ b/chrome/browser/process_singleton_win.cc
+@@ -450,7 +450,7 @@ ProcessSingleton::NotifyOtherProcessOrCreate() {
+ bool ProcessSingleton::Create() {
+   TRACE_EVENT0("startup", "ProcessSingleton::Create");
+ 
+-  static const wchar_t kMutexName[] = L"Local\\CromiteProcessSingletonStartup!";
++  static const wchar_t kMutexName[] = L"Local\\KromiteProcessSingletonStartup!";
+ 
+   remote_window_ = FindRunningChromeWindow(user_data_dir_);
+   if (!remote_window_ && !EscapeVirtualization(user_data_dir_)) {
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -2493,7 +2493,7 @@ Your Google account may have other forms of browsing history like searches and a
+         About Chrome
+       </message>
+       <message name="IDS_LEGAL_INFORMATION_SUMMARY" desc="Summary for legal information" meaning="Android">
+-        <ph name="year">%1$d<ex>2014</ex></ph> Cromite.org
++        <ph name="year">%1$d<ex>2014</ex></ph> Kromite, based on Cromitedontreplace by uazo and Bromitedontreplace by csagan5
+       </message>
+       <message name="IDS_APPLICATION_VERSION_TITLE" desc="Title for application version">
+         Application version
+diff --git a/chrome/install_static/chromium_install_modes.h b/chrome/install_static/chromium_install_modes.h
+--- a/chrome/install_static/chromium_install_modes.h
++++ b/chrome/install_static/chromium_install_modes.h
+@@ -21,7 +21,7 @@ inline constexpr wchar_t kCompanyPathName[] = L"";
+ 
+ // The brand-specific product name to be included as a component of the install
+ // and user data directory paths.
+-inline constexpr wchar_t kProductPathName[] = L"Cromite";
++inline constexpr wchar_t kProductPathName[] = L"Kromite";
+ 
+ // The brand-specific safe browsing client name.
+ inline constexpr char kSafeBrowsingName[] = "chromium";
+diff --git a/components/adblock/core/subscription/subscription_config.cc b/components/adblock/core/subscription/subscription_config.cc
+--- a/components/adblock/core/subscription/subscription_config.cc
++++ b/components/adblock/core/subscription/subscription_config.cc
+@@ -288,7 +288,7 @@ const std::vector<KnownSubscriptionInfo>& config::GetKnownSubscriptions() {
+        SubscriptionFirstRunBehavior::SubscribeAtFirstRun,
+        SubscriptionPrivilegedFilterStatus::AllowedAndChecked},
+       {GURL("https://raw.githubusercontent.com/uazo/cromite/master/tools/filters/experimental-cromite-filters.txt"),
+-       "Cromite experimental filters",
++       "Kromite experimental filters",
+        {},
+        SubscriptionUiVisibility::Visible,
+        SubscriptionFirstRunBehavior::SubscribeAtFirstRun,
+diff --git a/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml b/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml
+--- a/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml
++++ b/components/browser_ui/site_settings/android/java/res/xml/site_settings_preferences.xml
+@@ -199,6 +199,6 @@ The order of the following items is from: http://crbug.com/610358.
+         android:selectable="false"
+         android:layout="@layout/horizontal_divider"/>
+ 
+-    <PreferenceCategory android:title="Cromite content settings"/>
++    <PreferenceCategory android:title="Kromite content settings"/>
+ 
+ </PreferenceScreen>
+diff --git a/components/components_chromium_strings.grd b/components/components_chromium_strings.grd
+--- a/components/components_chromium_strings.grd
++++ b/components/components_chromium_strings.grd
+@@ -276,7 +276,7 @@
+       </message>
+ 
+       <message name="IDS_VERSION_UI_LICENSE" desc="The label below the copyright message, containing the URLs.">
+-        Chromium is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1" aria-description="$3"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project and other <ph name="BEGIN_LINK_OSS">&lt;a target="_blank" href="$2" aria-description="$3"&gt;</ph>open source software<ph name="END_LINK_OSS">&lt;/a&gt;</ph>.
++        Chromium is made possible by the <ph name="BEGIN_LINK_CHROMIUM">&lt;a target="_blank" href="$1" aria-description="$3"&gt;</ph>Chromium<ph name="END_LINK_CHROMIUM">&lt;/a&gt;</ph> open source project and other <ph name="BEGIN_LINK_OSS">&lt;a target="_blank" href="$2" aria-description="$3"&gt;</ph>open source software<ph name="END_LINK_OSS">&lt;/a&gt;</ph>. Kromite is based on <ph name="BEGIN_LINK_CROMITE">&lt;a target="_blank" href="https://github.com/uazo/cromite" aria-description="$3"&gt;</ph>Cromitedontreplace<ph name="END_LINK_CROMITE">&lt;/a&gt;</ph> by uazo and on <ph name="BEGIN_LINK_BROMITE">&lt;a target="_blank" href="https://github.com/bromite/bromite" aria-description="$3"&gt;</ph>Bromitedontreplace<ph name="END_LINK_BROMITE">&lt;/a&gt;</ph> by csagan5.
+       </message>
+ 
+       <if expr="is_chromeos">
+diff --git a/components/policy/core/common/policy_paths.cc b/components/policy/core/common/policy_paths.cc
+--- a/components/policy/core/common/policy_paths.cc
++++ b/components/policy/core/common/policy_paths.cc
+@@ -18,7 +18,7 @@ const char kPolicyPath[] = "/etc/opt/chrome/policies";
+ #elif BUILDFLAG(GOOGLE_CHROME_FOR_TESTING_BRANDING)
+ const char kPolicyPath[] = "/etc/opt/chrome_for_testing/policies";
+ #else
+-const char kPolicyPath[] = "/etc/cromite/policies";
++const char kPolicyPath[] = "/etc/kromite/policies";
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #endif  // BUILDFLAG(IS_POSIX) && !BUILDFLAG(IS_MAC)
+ 
+diff --git a/components/policy/tools/generate_policy_source.py b/components/policy/tools/generate_policy_source.py
+--- a/components/policy/tools/generate_policy_source.py
++++ b/components/policy/tools/generate_policy_source.py
+@@ -27,7 +27,7 @@ from xml.sax.saxutils import escape as xml_escape
+ 
+ CHROME_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Google\\\\Chrome'
+ CHROME_FOR_TESTING_POLICY_KEY = CHROME_POLICY_KEY + ' for Testing'
+-CHROMIUM_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Cromite'
++CHROMIUM_POLICY_KEY = 'SOFTWARE\\\\Policies\\\\Kromite'
+ PLATFORM_STRINGS = {
+   'chrome_frame': ['win'],
+   'chrome_os': ['chrome_os'],
+diff --git a/components/user_scripts/assets/Allow-playing-videos-in-background.user.js b/components/user_scripts/assets/Allow-playing-videos-in-background.user.js
+--- a/components/user_scripts/assets/Allow-playing-videos-in-background.user.js
++++ b/components/user_scripts/assets/Allow-playing-videos-in-background.user.js
+@@ -1,7 +1,7 @@
+ // ==UserScript==
+ // @name         Allow playing videos in background
+ // @version      1.0.0
+-// @description  Allow playing youtube and vimeo videos in background in cromite. Original Javascript code by timdream and csagan5
++// @description  Allow playing youtube and vimeo videos in background in kromite. Original Javascript code by timdream and csagan5
+ // @author       uazo
+ // @match        https://*.youtube.com/*
+ // @match        https://*.youtube-nocookie.com/*
+diff --git a/components/webui/flags/resources/app.ts b/components/webui/flags/resources/app.ts
+--- a/components/webui/flags/resources/app.ts
++++ b/components/webui/flags/resources/app.ts
+@@ -164,7 +164,7 @@ export class FlagsAppElement extends CrLitElement {
+     // <if expr="not is_ios">
+     loadTimeData.getString('unavailable'),
+     // </if>
+-    "Cromite",
++    "Kromite",
+   ];
+   protected accessor selectedTabIndex_: number = 0;
+ 
+@@ -225,7 +225,7 @@ export class FlagsAppElement extends CrLitElement {
+     if (location.pathname == '/cromite') {
+       this.onlyCromiteFlags = true;
+       this.getRequiredElement("#appcontainer").classList.add('cromite');
+-      document.title = "Cromite Flags List";
++      document.title = "Kromite Flags List";
+     }
+     // <if expr="not is_ios">
+     const pathname = new URL(window.location.href).pathname;
+diff --git a/components/webui/flags/resources/experiment.ts b/components/webui/flags/resources/experiment.ts
+--- a/components/webui/flags/resources/experiment.ts
++++ b/components/webui/flags/resources/experiment.ts
+@@ -132,7 +132,7 @@ export class ExperimentElement extends CrLitElement {
+   protected getExperimentTitle_(): string {
+     const suffix =
+       this.feature_.is_cromite && this.feature_.is_new
+-        ? " (Cromite flag)" : "";
++        ? " (Kromite flag)" : "";
+     if (this.showEnableDisableSelect_()) {
+       return (this.isDefault_ ? '' :
+                                loadTimeData.getString('experiment-enabled')) + suffix;
+diff --git a/extensions/browser/extension_host.cc b/extensions/browser/extension_host.cc
+--- a/extensions/browser/extension_host.cc
++++ b/extensions/browser/extension_host.cc
+@@ -337,7 +337,7 @@ void ExtensionHost::LoadInitialURL() {
+ 
+ #if BUILDFLAG(IS_ANDROID)
+   if (extension_host_type() == mojom::ViewType::kExtensionPopup) {
+-    constexpr char kOsOverrideForCromite[] = "Linux; Android 10; Cromite";
++    constexpr char kOsOverrideForCromite[] = "Linux; Android 10; Kromite";
+     const std::string product = embedder_support::GetProductAndVersion();
+     blink::UserAgentOverride ua_override;
+     ua_override.ua_string_override =
+diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
+--- a/third_party/blink/renderer/core/dom/document.cc
++++ b/third_party/blink/renderer/core/dom/document.cc
+@@ -5211,7 +5211,7 @@ void Document::ProcessBaseElement() {
+       AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+           mojom::ConsoleMessageSource::kSecurity,
+           mojom::ConsoleMessageLevel::kInfo,
+-          "Bromite Dangling Markup Prevention: '" + stripped_href +
++          "Kromite Dangling Markup Prevention: '" + stripped_href +
+               "' is not allowed as base href value."));
+       //stripped_href = g_empty_atom;
+     }
+@@ -5236,7 +5236,7 @@ void Document::ProcessBaseElement() {
+         AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+             mojom::ConsoleMessageSource::kSecurity,
+             mojom::ConsoleMessageLevel::kInfo,
+-            "Bromite Dangling Markup Prevention: '" + base_element_url.GetString() +
++            "Kromite Dangling Markup Prevention: '" + base_element_url.GetString() +
+                 "' URL is cross origin and cannot be used as base URLs for a document."));
+       }
+       // base_element_url = BlankURL();
+diff --git a/third_party/blink/renderer/core/html/html_frame_element_base.cc b/third_party/blink/renderer/core/html/html_frame_element_base.cc
+--- a/third_party/blink/renderer/core/html/html_frame_element_base.cc
++++ b/third_party/blink/renderer/core/html/html_frame_element_base.cc
+@@ -143,7 +143,7 @@ void HTMLFrameElementBase::ParseAttribute(
+         GetDocument().AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+             mojom::ConsoleMessageSource::kSecurity,
+             mojom::ConsoleMessageLevel::kInfo,
+-            "Bromite Dangling Markup Prevention: '" + frame_name_ +
++            "Kromite Dangling Markup Prevention: '" + frame_name_ +
+                 "' is not allowed as name value."));
+       }
+       //frame_name_ = g_empty_atom;
+diff --git a/third_party/blink/renderer/core/html/html_iframe_element.cc b/third_party/blink/renderer/core/html/html_iframe_element.cc
+--- a/third_party/blink/renderer/core/html/html_iframe_element.cc
++++ b/third_party/blink/renderer/core/html/html_iframe_element.cc
+@@ -234,7 +234,7 @@ void HTMLIFrameElement::ParseAttribute(
+         GetDocument().AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+             mojom::ConsoleMessageSource::kSecurity,
+             mojom::ConsoleMessageLevel::kInfo,
+-            "Bromite Dangling Markup Prevention: '" + name_ +
++            "Kromite Dangling Markup Prevention: '" + name_ +
+                 "' is not allowed as name value."));
+       }
+       //name_ = g_empty_atom;
+diff --git a/third_party/blink/renderer/core/loader/frame_load_request.cc b/third_party/blink/renderer/core/loader/frame_load_request.cc
+--- a/third_party/blink/renderer/core/loader/frame_load_request.cc
++++ b/third_party/blink/renderer/core/loader/frame_load_request.cc
+@@ -185,7 +185,7 @@ const AtomicString& FrameLoadRequest::CleanNavigationTarget(
+             origin_window_->GetFrame()->GetDocument()->AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+           mojom::ConsoleMessageSource::kSecurity,
+           mojom::ConsoleMessageLevel::kWarning,
+-          "Bromite Dangling Markup Prevention: '" + target + "' is not allowed as navigation target"));
++          "Kromite Dangling Markup Prevention: '" + target + "' is not allowed as navigation target"));
+       }
+     }
+     LogDanglingMarkupHistogram(origin_window_, target);
+diff --git a/third_party/blink/renderer/core/page/frame_tree.cc b/third_party/blink/renderer/core/page/frame_tree.cc
+--- a/third_party/blink/renderer/core/page/frame_tree.cc
++++ b/third_party/blink/renderer/core/page/frame_tree.cc
+@@ -260,7 +260,7 @@ FrameTree::FindResult FrameTree::FindOrCreateFrameForNavigation(
+         current_frame->GetDocument()->AddConsoleMessage(MakeGarbageCollected<ConsoleMessage>(
+           mojom::ConsoleMessageSource::kSecurity,
+           mojom::ConsoleMessageLevel::kWarning,
+-          "Bromite Dangling Markup Prevention: '" + name.GetString() + "' is not allowed as frame name destination"));
++          "Kromite Dangling Markup Prevention: '" + name.GetString() + "' is not allowed as frame name destination"));
+       }
+       // return FindResult(nullptr, false);
+     }
+diff --git a/tools/grit/grit/grd_reader.py b/tools/grit/grit/grd_reader.py
+--- a/tools/grit/grit/grd_reader.py
++++ b/tools/grit/grit/grd_reader.py
+@@ -158,14 +158,18 @@ class GrdContentHandler(xml.sax.handler.ContentHandler):
+     content = content.replace(".chromium.org", "zzzyyyyxxxx8")
+     content = content.replace("chromebook", "zzzyyyyxxxx9")
+     content = content.replace("chromeos", "zzzyyyyxxxxA")
+-
+-    content = content.replace("google chrome", "cromite")
+-    content = content.replace("Chrome", "Cromite")
+-    content = content.replace("Chromium", "Cromite")
+-    content = content.replace("Bromite", "Cromite")
+-    content = content.replace("chrome", "cromite")
+-    content = content.replace("chromium", "cromite")
+-    content = content.replace("bromite", "cromite")
++    content = content.replace("Cromitedontreplace", "zzzyyyyxxxxB")
++    content = content.replace("Bromitedontreplace", "zzzyyyyxxxxC")
++    content = content.replace("github.com/bromite/bromite", "zzzyyyyxxxxD")
++
++    content = content.replace("google chrome", "kromite")
++    content = content.replace("Chrome", "Kromite")
++    content = content.replace("Chromium", "Kromite")
++    content = content.replace("Bromite", "Kromite")
++    content = content.replace("Cromite", "Kromite")
++    content = content.replace("chrome", "kromite")
++    content = content.replace("chromium", "kromite")
++    content = content.replace("bromite", "kromite")
+ 
+     content = content.replace("zzzyyyyxxxx1", "Chromium")
+     content = content.replace("zzzyyyyxxxx2", "Chrome")
+@@ -177,6 +181,9 @@ class GrdContentHandler(xml.sax.handler.ContentHandler):
+     content = content.replace("zzzyyyyxxxx8", ".chromium.org")
+     content = content.replace("zzzyyyyxxxx9", "chromebook")
+     content = content.replace("zzzyyyyxxxxA", "chromeos")
++    content = content.replace("zzzyyyyxxxxB", "Cromite")
++    content = content.replace("zzzyyyyxxxxC", "Bromite")
++    content = content.replace("zzzyyyyxxxxD", "github.com/bromite/bromite")
+     # if "dontreplace" in content_orig:
+     #   raise exception.MissingElement("stop")
+     #   print(content + " <-- " + content_orig)
+--

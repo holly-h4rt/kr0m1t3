@@ -1,0 +1,172 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:38:48 +0000
+Subject: Clear skills on exit
+
+Chromium 159 adds a new browsing data type on desktop, "Skills"
+(chrome_browsing_data_remover::DATA_TYPE_SKILLS, pref
+browser.clear_data.skills), which the Cromite setting to clear data on
+exit (Add-setting-to-clear-data-on-exit) does not cover yet.
+
+Add it exactly like the other data types of that setting:
+- new pref browser.clear_data.skills_at_start (allowlisted for settings);
+- GetDeletionPreferenceFromDataType maps SKILLS to it for the AT_START tab;
+- new data type "skills" (PolicyDataType::kSkills) mapped to
+  DATA_TYPE_SKILLS, appended to the on-exit deletion list when the pref
+  is set;
+- the "clear data at close" dialog lists Skills (still only shown when the
+  Skills feature is available for the profile).
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../browsing_data/chrome_browsing_data_lifetime_manager.cc   | 5 +++++
+ chrome/browser/extensions/api/settings_private/prefs_util.cc | 2 ++
+ .../clear_browsing_data_dialog/clear_browsing_data_dialog.ts | 3 ++-
+ .../browsing_data/core/browsing_data_policies_utils.cc       | 5 ++++-
+ components/browsing_data/core/browsing_data_policies_utils.h | 4 +++-
+ components/browsing_data/core/browsing_data_utils.cc         | 3 ++-
+ components/browsing_data/core/pref_names.cc                  | 2 ++
+ components/browsing_data/core/pref_names.h                   | 2 ++
+ 8 files changed, 22 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/browsing_data/chrome_browsing_data_lifetime_manager.cc b/chrome/browser/browsing_data/chrome_browsing_data_lifetime_manager.cc
+--- a/chrome/browser/browsing_data/chrome_browsing_data_lifetime_manager.cc
++++ b/chrome/browser/browsing_data/chrome_browsing_data_lifetime_manager.cc
+@@ -204,6 +204,9 @@ uint64_t GetRemoveMask(const base::ListValue& data_types) {
+       case browsing_data::PolicyDataType::kHostedAppData:
+         result |= chrome_browsing_data_remover::DATA_TYPE_SITE_DATA;
+         break;
++      case browsing_data::PolicyDataType::kSkills:
++        result |= chrome_browsing_data_remover::DATA_TYPE_SKILLS;
++        break;
+       case browsing_data::PolicyDataType::kNumTypes:
+         NOTREACHED();
+     }
+@@ -350,6 +353,8 @@ void ChromeBrowsingDataLifetimeManager::ClearBrowsingDataForOnExitPolicy(
+     data_types.Append(browsing_data::policy_data_types::kCookiesAndOtherSiteDataName);
+   if (profile_->GetPrefs()->GetBoolean(browsing_data::prefs::kDeleteCacheAtStart))
+     data_types.Append(browsing_data::policy_data_types::kCachedImagesAndFilesName);
++  if (profile_->GetPrefs()->GetBoolean(browsing_data::prefs::kDeleteSkillsAtStart))
++    data_types.Append(browsing_data::policy_data_types::kSkillsName);
+ 
+   if (!data_types.empty() &&
+       IsConditionSatisfiedForBrowsingDataRemoval(GetSyncTypesForPolicyPref(
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -676,6 +676,8 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[browsing_data::prefs::kDeleteHostedAppsDataAtStart] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)[browsing_data::prefs::kDeleteSkillsAtStart] =
++      settings_api::PrefType::kBoolean;
+   // Accessibility.
+   (*s_allowlist)[::prefs::kAccessibilityImageLabelsEnabled] =
+       settings_api::PrefType::kBoolean;
+diff --git a/chrome/browser/resources/settings/clear_browsing_data_dialog/clear_browsing_data_dialog.ts b/chrome/browser/resources/settings/clear_browsing_data_dialog/clear_browsing_data_dialog.ts
+--- a/chrome/browser/resources/settings/clear_browsing_data_dialog/clear_browsing_data_dialog.ts
++++ b/chrome/browser/resources/settings/clear_browsing_data_dialog/clear_browsing_data_dialog.ts
+@@ -101,6 +101,7 @@ const ALL_BROWSING_DATATYPES_LIST_AT_CLOSE: BrowsingDataType[] = [
+   BrowsingDataType.SITE_SETTINGS,
+   BrowsingDataType.PASSWORDS,
+   BrowsingDataType.HOSTED_APPS_DATA,
++  BrowsingDataType.SKILLS,
+ ];
+ const DEFAULT_BROWSING_DATATYPES_LIST: BrowsingDataType[] = [
+   BrowsingDataType.HISTORY,
+@@ -160,7 +161,7 @@ export function getDataTypePrefName(
+       case BrowsingDataType.PASSWORDS:
+         return 'browser.clear_data.passwords_at_start';
+       case BrowsingDataType.SKILLS:
+-        assertNotReached();
++        return 'browser.clear_data.skills_at_start';
+       default:
+         assertNotReachedCase(datatypes);
+     }
+diff --git a/components/browsing_data/core/browsing_data_policies_utils.cc b/components/browsing_data/core/browsing_data_policies_utils.cc
+--- a/components/browsing_data/core/browsing_data_policies_utils.cc
++++ b/components/browsing_data/core/browsing_data_policies_utils.cc
+@@ -28,6 +28,7 @@ extern constexpr char kHostedAppDataName[] = "hosted_app_data";
+ extern constexpr char kDownloadHistoryName[] = "download_history";
+ extern constexpr char kCookiesAndOtherSiteDataName[] = "cookies_and_other_site_data";
+ extern constexpr char kCachedImagesAndFilesName[] = "cached_images_and_files";
++extern constexpr char kSkillsName[] = "skills";
+ }  // namespace policy_data_types
+ 
+ namespace {
+@@ -60,7 +61,8 @@ void AppendSyncTypesIfRequired(const base::Value& browsing_data_type,
+            {policy_data_types::kCookiesAndOtherSiteDataName,
+             {syncer::UserSelectableType::kCookies}},
+            {policy_data_types::kCachedImagesAndFilesName, {}},
+-           {policy_data_types::kHostedAppDataName, {}}});
++           {policy_data_types::kHostedAppDataName, {}},
++           {policy_data_types::kSkillsName, {}}});
+ 
+   // When a new sync type or browsing data type is introduced in the code,
+   // kDataToSyncTypesMap should be updated if needed to ensure that browsing
+@@ -177,6 +179,7 @@ std::optional<PolicyDataType> NameToPolicyDataType(
+            PolicyDataType::kCookiesAndOtherSiteData},
+           {policy_data_types::kCachedImagesAndFilesName,
+            PolicyDataType::kCachedImagesAndFiles},
++          {policy_data_types::kSkillsName, PolicyDataType::kSkills},
+       });
+ 
+   const auto it = kNameToDataType.find(type_name);
+diff --git a/components/browsing_data/core/browsing_data_policies_utils.h b/components/browsing_data/core/browsing_data_policies_utils.h
+--- a/components/browsing_data/core/browsing_data_policies_utils.h
++++ b/components/browsing_data/core/browsing_data_policies_utils.h
+@@ -21,6 +21,7 @@ extern const char kPasswordSigninName[];
+ extern const char kAutofillName[];
+ extern const char kSiteSettingsName[];
+ extern const char kHostedAppDataName[];
++extern const char kSkillsName[];
+ }  // namespace policy_data_types
+ 
+ // The data types of the BrowsingDataSettings policy.
+@@ -33,7 +34,8 @@ enum class PolicyDataType {
+   kDownloadHistory = 5,
+   kCookiesAndOtherSiteData = 6,
+   kCachedImagesAndFiles = 7,
+-  kNumTypes = kCachedImagesAndFiles + 1
++  kSkills = 8,
++  kNumTypes = kSkills + 1
+ };
+ 
+ // If the BrowsingDataLifetime list of dictionaries have data types that are
+diff --git a/components/browsing_data/core/browsing_data_utils.cc b/components/browsing_data/core/browsing_data_utils.cc
+--- a/components/browsing_data/core/browsing_data_utils.cc
++++ b/components/browsing_data/core/browsing_data_utils.cc
+@@ -401,7 +401,8 @@ bool GetDeletionPreferenceFromDataType(
+       case BrowsingDataType::TABS:
+         return false;
+       case BrowsingDataType::SKILLS:
+-        return false;
++        *out_pref = prefs::kDeleteSkillsAtStart;
++        return true;
+     }
+   }
+ 
+diff --git a/components/browsing_data/core/pref_names.cc b/components/browsing_data/core/pref_names.cc
+--- a/components/browsing_data/core/pref_names.cc
++++ b/components/browsing_data/core/pref_names.cc
+@@ -48,6 +48,8 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+       kDeleteHostedAppsDataAtStart, false);
+   registry->RegisterBooleanPref(
+       kDeleteSiteSettingsAtStart, false);
++  registry->RegisterBooleanPref(
++      kDeleteSkillsAtStart, false);
+ 
+ #if !BUILDFLAG(IS_IOS)
+   registry->RegisterBooleanPref(kDeleteDownloadHistory, true);
+diff --git a/components/browsing_data/core/pref_names.h b/components/browsing_data/core/pref_names.h
+--- a/components/browsing_data/core/pref_names.h
++++ b/components/browsing_data/core/pref_names.h
+@@ -48,6 +48,8 @@ inline constexpr char kDeleteHostedAppsDataAtStart[] =
+     "browser.clear_data.hosted_apps_data_at_start";
+ inline constexpr char kDeleteSiteSettingsAtStart[] =
+     "browser.clear_data.site_settings_at_start";
++inline constexpr char kDeleteSkillsAtStart[] =
++    "browser.clear_data.skills_at_start";
+ // Clear browsing data deletion time period.
+ inline constexpr char kDeleteTimePeriod[] = "browser.clear_data.time_period";
+ 
+--

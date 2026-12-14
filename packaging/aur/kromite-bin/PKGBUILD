@@ -1,0 +1,45 @@
+# Maintainer: askanen <hello at askanen dot ch>
+#
+# Repackages the kromite-stable .deb of the GitHub release (built with the
+# Chromium installer, see build/patches/Kromite-Linux-packages.patch).
+
+pkgname=kromite-bin
+pkgver=159.0.8154.59
+_commit=8f6541ee8066ab27b85d0a8ac2064afa18f3a74c
+pkgrel=2
+pkgdesc="Privacy-focused Chromium browser with built-in ad blocking, based on Cromite"
+arch=('x86_64')
+url="https://github.com/askanen/kromite"
+license=('GPL-3.0-only' 'BSD-3-Clause')
+depends=('alsa-lib' 'gtk3' 'libcups' 'libxss' 'libxtst' 'nss' 'ttf-liberation' 'xdg-utils')
+optdepends=('pipewire: WebRTC desktop sharing under Wayland'
+            'kdialog: native dialogs in Plasma'
+            'org.freedesktop.secrets: password storage on GNOME and Xfce'
+            'kwallet: password storage on Plasma'
+            'upower: Battery Status API')
+provides=('kromite')
+conflicts=('kromite')
+options=('!strip' '!debug')
+source=("https://github.com/askanen/kromite/releases/download/v${pkgver}-${_commit}/kromite-stable_${pkgver}-1_amd64.deb")
+sha256sums=('6b0c5c2f7cfab0708f3377c413cdee9d6c89eed04b69e7f1a52ff3c408972952')
+
+package() {
+  bsdtar -xf data.tar.xz -C "$pkgdir"
+
+  # setuid sandbox helper, as installed by the .deb
+  chmod 4755 "$pkgdir/opt/askanen/kromite/chrome-sandbox"
+
+  # /usr/bin/kromite: made by update-alternatives on Debian
+  ln -s kromite-stable "$pkgdir/usr/bin/kromite"
+
+  # icons: installed by the .deb postinst script with xdg-icon-resource
+  for i in 16 24 32 48 64 128 256; do
+    if [ -f "$pkgdir/opt/askanen/kromite/product_logo_$i.png" ]; then
+      install -Dm644 "$pkgdir/opt/askanen/kromite/product_logo_$i.png" \
+        "$pkgdir/usr/share/icons/hicolor/${i}x${i}/apps/kromite.png"
+    fi
+  done
+
+  # Debian-only files
+  rm -rf "$pkgdir/etc/cron.daily" "$pkgdir/usr/share/menu"
+}

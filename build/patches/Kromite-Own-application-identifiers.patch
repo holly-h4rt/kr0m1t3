@@ -1,0 +1,195 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:44:44 +0000
+Subject: Use Kromite own application identifiers
+
+Give Kromite its own application identifiers, so that it can be installed and
+run next to Cromite and Chromium without sharing profile or system state.
+
+Linux: user data directory ~/.config/kromite (and ~/.cache/kromite), desktop
+file name kromite.desktop (which also gives the X11 WM_CLASS and the Wayland
+app id "kromite"), icon name kromite, and a separate keyring item and KWallet
+folder for the encryption key ("Kromite Safe Storage", "Kromite Keys"), the
+application id given to the XDG desktop portals (org.askanen.kromite) and
+the session name prefix used with them ("kromite").
+
+Windows: application name and AppUserModelID, ProgID prefixes and descriptions
+for HTML and PDF documents, Active Setup GUID, and new CLSIDs for the toast
+activator, the elevation service and the tracing service, plus the registry key
+of the triggered profile reset. The interface IDs are unchanged because they
+are part of the IDL files.
+
+Mac: bundle identifier org.askanen.kromite.
+
+No migration from an existing Cromite or Chromium profile is done.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ base/version_info/nix/version_extra_utils.cc  |  6 +--
+ chrome/app/theme/chromium/BRANDING            |  2 +-
+ .../triggered_profile_resetter_win.cc         |  2 +-
+ chrome/browser/shell_integration_linux.cc     |  2 +-
+ chrome/common/chrome_paths_linux.cc           |  2 +-
+ .../install_static/chromium_install_modes.h   | 44 +++++++++----------
+ .../browser/freedesktop_secret_key_provider.h |  6 +--
+ 7 files changed, 32 insertions(+), 32 deletions(-)
+
+diff --git a/base/version_info/nix/version_extra_utils.cc b/base/version_info/nix/version_extra_utils.cc
+--- a/base/version_info/nix/version_extra_utils.cc
++++ b/base/version_info/nix/version_extra_utils.cc
+@@ -40,7 +40,7 @@ std::string GetAppName(base::Environment& env) {
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   static constexpr std::string_view kAppName = "com.google.Chrome";
+ #else
+-  static constexpr std::string_view kAppName = "org.chromium.Chromium";
++  static constexpr std::string_view kAppName = "org.askanen.kromite";
+ #endif
+ 
+   std::string_view suffix;
+@@ -65,7 +65,7 @@ std::string GetSessionNamePrefix(base::Environment& env) {
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   static constexpr std::string_view kSessionNamePrefix = "chrome";
+ #else
+-  static constexpr std::string_view kSessionNamePrefix = "chromium";
++  static constexpr std::string_view kSessionNamePrefix = "kromite";
+ #endif
+ 
+   std::string_view suffix;
+@@ -116,7 +116,7 @@ std::string GetDesktopName(base::Environment& env) {
+   if (!name.empty()) {
+     return name;
+   }
+-  return "chromium-browser.desktop";
++  return "kromite.desktop";
+ #endif
+ }
+ 
+diff --git a/chrome/app/theme/chromium/BRANDING b/chrome/app/theme/chromium/BRANDING
+--- a/chrome/app/theme/chromium/BRANDING
++++ b/chrome/app/theme/chromium/BRANDING
+@@ -5,6 +5,6 @@ PRODUCT_SHORTNAME=Kromite
+ PRODUCT_INSTALLER_FULLNAME=Kromite Installer
+ PRODUCT_INSTALLER_SHORTNAME=Kromite Installer
+ COPYRIGHT=Copyright @LASTCHANGE_YEAR@ The Chromium Authors. All rights reserved.
+-MAC_BUNDLE_ID=org.chromium.Chromium
++MAC_BUNDLE_ID=org.askanen.kromite
+ MAC_CREATOR_CODE=Cr24
+ MAC_TEAM_ID=
+diff --git a/chrome/browser/profile_resetter/triggered_profile_resetter_win.cc b/chrome/browser/profile_resetter/triggered_profile_resetter_win.cc
+--- a/chrome/browser/profile_resetter/triggered_profile_resetter_win.cc
++++ b/chrome/browser/profile_resetter/triggered_profile_resetter_win.cc
+@@ -17,7 +17,7 @@
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #define PRODUCT_NAME L"Google\\Chrome"
+ #elif BUILDFLAG(CHROMIUM_BRANDING)
+-#define PRODUCT_NAME L"Chromium"
++#define PRODUCT_NAME L"Kromite"
+ #else
+ #error Unknown branding
+ #endif
+diff --git a/chrome/browser/shell_integration_linux.cc b/chrome/browser/shell_integration_linux.cc
+--- a/chrome/browser/shell_integration_linux.cc
++++ b/chrome/browser/shell_integration_linux.cc
+@@ -587,7 +587,7 @@ std::string GetIconName() {
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   return "google-chrome";
+ #else  // BUILDFLAG(CHROMIUM_BRANDING)
+-  return "chromium-browser";
++  return "kromite";
+ #endif
+ }
+ 
+diff --git a/chrome/common/chrome_paths_linux.cc b/chrome/common/chrome_paths_linux.cc
+--- a/chrome/common/chrome_paths_linux.cc
++++ b/chrome/common/chrome_paths_linux.cc
+@@ -96,7 +96,7 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
+ #elif BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   std::string data_dir_basename = "google-chrome";
+ #else
+-  std::string data_dir_basename = "chromium";
++  std::string data_dir_basename = "kromite";
+ #endif
+   // LINT.ThenChange(//chrome/installer/linux/snap/build.py:ConfigDirName)
+   *result = config_dir.Append(data_dir_basename + GetChannelSuffixForDataDir());
+diff --git a/chrome/install_static/chromium_install_modes.h b/chrome/install_static/chromium_install_modes.h
+--- a/chrome/install_static/chromium_install_modes.h
++++ b/chrome/install_static/chromium_install_modes.h
+@@ -54,28 +54,28 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
+         .logo_suffix = L"",  // No logo suffix for the primary install mode.
+         .app_guid =
+             L"",  // Empty app_guid since no integration with Google Update.
+-        .base_app_name = L"Chromium",              // A distinct base_app_name.
+-        .base_app_id = L"Chromium",                // A distinct base_app_id.
+-        .browser_prog_id_prefix = L"ChromiumHTM",  // Browser ProgID prefix.
++        .base_app_name = L"Kromite",               // A distinct base_app_name.
++        .base_app_id = L"Kromite",                 // A distinct base_app_id.
++        .browser_prog_id_prefix = L"KromiteHTM",   // Browser ProgID prefix.
+         .browser_prog_id_description =
+-            L"Chromium HTML Document",  // Browser ProgID description.
++            L"Kromite HTML Document",  // Browser ProgID description.
+         .direct_launch_url_scheme = "chromium",
+-        .pdf_prog_id_prefix = L"ChromiumPDF",  // PDF ProgID prefix.
++        .pdf_prog_id_prefix = L"KromitePDF",   // PDF ProgID prefix.
+         .pdf_prog_id_description =
+-            L"Chromium PDF Document",  // PDF ProgID description.
++            L"Kromite PDF Document",  // PDF ProgID description.
+         .active_setup_guid =
+-            L"{7D2B3E1D-D096-4594-9D8F-A6667F12E0AC}",  // Active Setup
++            L"{8CADFD0B-322E-40A8-95A6-C2B8FBC58C9B}",  // Active Setup
+                                                         // GUID.
+-        .toast_activator_clsid = {0x635EFA6F,
+-                                  0x08D6,
+-                                  0x4EC9,
+-                                  {0xBD, 0x14, 0x8A, 0x0F, 0xDE, 0x97, 0x51,
+-                                   0x59}},  // Toast Activator CLSID.
+-        .elevator_clsid = {0xD133B120,
+-                           0x6DB4,
+-                           0x4D6B,
+-                           {0x8B, 0xFE, 0x83, 0xBF, 0x8C, 0xA1, 0xB1,
+-                            0xB0}},  // Elevator CLSID.
++        .toast_activator_clsid = {0x36BE52A4,
++                                  0x4DD0,
++                                  0x4423,
++                                  {0x83, 0x35, 0x1C, 0xF2,
++                                   0x43, 0x2A, 0x6B, 0x55}},  // Toast Activator CLSID.
++        .elevator_clsid = {0x9B4774B8,
++                           0x8136,
++                           0x4B48,
++                           {0x92, 0xE5, 0x1C, 0xF0,
++                            0x92, 0x48, 0xBB, 0xA9}},  // Elevator CLSID.
+         .elevator_iid = {0xbb19a0e5,
+                          0xc6,
+                          0x4966,
+@@ -83,11 +83,11 @@ inline constexpr auto kInstallModes = std::to_array<InstallConstants>({
+                           0x3a}},  // IElevator IID and TypeLib
+         // {BB19A0E5-00C6-4966-94B2-5AFEC6FED93A}.
+         .old_elevator_iids = {},
+-        .tracing_service_clsid = {0x83f69367,
+-                                  0x442d,
+-                                  0x447f,
+-                                  {0x8b, 0xcc, 0x0e, 0x3f, 0x97, 0xbe, 0x9c,
+-                                   0xf2}},  // SystemTraceSession CLSID.
++        .tracing_service_clsid = {0xC9656792,
++                                  0x9FCA,
++                                  0x42C9,
++                                  {0xA1, 0x7A, 0xFA, 0xCA,
++                                   0x58, 0xD0, 0x5D, 0x12}},  // SystemTraceSession CLSID.
+         .tracing_service_iid = {0xe0b03e2d,
+                                 0x7682,
+                                 0x4d83,
+diff --git a/components/os_crypt/async/browser/freedesktop_secret_key_provider.h b/components/os_crypt/async/browser/freedesktop_secret_key_provider.h
+--- a/components/os_crypt/async/browser/freedesktop_secret_key_provider.h
++++ b/components/os_crypt/async/browser/freedesktop_secret_key_provider.h
+@@ -172,9 +172,9 @@ class FreedesktopSecretKeyProvider : public KeyProvider {
+   static constexpr char kKeyName[] = "Chrome Safe Storage";
+   static constexpr char kAppName[] = "chrome";
+ #else
+-  static constexpr char kKWalletFolder[] = "Chromium Keys";
+-  static constexpr char kKeyName[] = "Chromium Safe Storage";
+-  static constexpr char kAppName[] = "chromium";
++  static constexpr char kKWalletFolder[] = "Kromite Keys";
++  static constexpr char kKeyName[] = "Kromite Safe Storage";
++  static constexpr char kAppName[] = "kromite";
+ #endif
+ 
+   void InitializeFreedesktopSecretService();
+--

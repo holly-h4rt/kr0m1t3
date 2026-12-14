@@ -1,0 +1,139 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:36:50 +0000
+Subject: Remove new GMS integrations from WebAuthn
+
+Chromium 159 adds new GMS (Google Play services) code to the
+WebAuthn component: AndroidApiCallMetrics (classifyTaskException and
+attachToTask, built on GMS tasks and identity credentials),
+GmsCoreUtils.wrapCompleteCallback (GMS OnCompleteListener) and a
+play-services-basement dependency for the WebAuthn junit tests.
+
+Remove the GMS imports and these GMS-only helpers (their only user,
+Fido2ApiCall, is already excluded from the build), comment out
+wrapCompleteCallback like the other GmsCoreUtils wrappers, and drop
+the basement dependency. Same approach as
+Remove-binary-blob-integrations.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ components/webauthn/android/BUILD.gn          |  1 -
+ .../webauthn/AndroidApiCallMetrics.java       | 54 -------------------
+ .../components/webauthn/GmsCoreUtils.java     | 20 ++++---
+ 3 files changed, 9 insertions(+), 66 deletions(-)
+
+diff --git a/components/webauthn/android/BUILD.gn b/components/webauthn/android/BUILD.gn
+--- a/components/webauthn/android/BUILD.gn
++++ b/components/webauthn/android/BUILD.gn
+@@ -229,7 +229,6 @@ robolectric_library("junit") {
+   deps = [
+     ":java",
+     ":test_support_java",
+-    "$google_play_services_package:google_play_services_basement_java",
+     "//base:base_java",
+     "//base:base_java_test_support",
+     "//base:base_junit_test_support",
+diff --git a/components/webauthn/android/java/src/org/chromium/components/webauthn/AndroidApiCallMetrics.java b/components/webauthn/android/java/src/org/chromium/components/webauthn/AndroidApiCallMetrics.java
+--- a/components/webauthn/android/java/src/org/chromium/components/webauthn/AndroidApiCallMetrics.java
++++ b/components/webauthn/android/java/src/org/chromium/components/webauthn/AndroidApiCallMetrics.java
+@@ -6,11 +6,6 @@ package org.chromium.components.webauthn;
+ 
+ import androidx.annotation.IntDef;
+ 
+-import com.google.android.gms.common.api.ApiException;
+-import com.google.android.gms.common.api.CommonStatusCodes;
+-import com.google.android.gms.identitycredentials.CreateCredentialException;
+-import com.google.android.gms.tasks.Task;
+-
+ import org.chromium.base.metrics.RecordHistogram;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+@@ -132,53 +127,4 @@ public final class AndroidApiCallMetrics {
+     public static DeferredOneShotRecorder deferredCall(String histogramName) {
+         return new DeferredOneShotRecorder(histogramName);
+     }
+-
+-    public static @ApiCallEvent int classifyTaskException(@Nullable Exception e) {
+-        if (e instanceof CreateCredentialException createException
+-                && CreateCredentialException.ERROR_TYPE_USER_CANCELED.equals(
+-                        createException.getType())) {
+-            return ApiCallEvent.CANCELLED;
+-        }
+-        if (e instanceof ApiException apiException) {
+-            switch (apiException.getStatusCode()) {
+-                case CommonStatusCodes.TIMEOUT:
+-                    return ApiCallEvent.TIMED_OUT;
+-                case CommonStatusCodes.CANCELED:
+-                    return ApiCallEvent.CANCELLED;
+-                default:
+-                    return ApiCallEvent.FAILED;
+-            }
+-        }
+-        return ApiCallEvent.FAILED;
+-    }
+-
+-    public static <Result> Task<Result> attachToTask(Task<Result> task, OneShotRecorder recorder) {
+-        return attachToTask(task, recorder, /* nullResultIsFailure= */ false);
+-    }
+-
+-    /**
+-     * Records the terminal outcome of {@code task} on {@code recorder}, on the UI thread. A
+-     * successful task with a null result is recorded as {@link ApiCallEvent#FAILED} if {@code
+-     * nullResultIsFailure}.
+-     */
+-    public static <Result> Task<Result> attachToTask(
+-            Task<Result> task, OneShotRecorder recorder, boolean nullResultIsFailure) {
+-        task.addOnCompleteListener(
+-                Runnable::run,
+-                GmsCoreUtils.wrapCompleteCallback(
+-                        completedTask -> {
+-                            if (completedTask.isCanceled()) {
+-                                recorder.finish(ApiCallEvent.CANCELLED);
+-                            } else if (completedTask.isSuccessful()) {
+-                                recorder.finish(
+-                                        nullResultIsFailure && completedTask.getResult() == null
+-                                                ? ApiCallEvent.FAILED
+-                                                : ApiCallEvent.SUCCEEDED);
+-                            } else {
+-                                recorder.finish(
+-                                        classifyTaskException(completedTask.getException()));
+-                            }
+-                        }));
+-        return task;
+-    }
+ }
+diff --git a/components/webauthn/android/java/src/org/chromium/components/webauthn/GmsCoreUtils.java b/components/webauthn/android/java/src/org/chromium/components/webauthn/GmsCoreUtils.java
+--- a/components/webauthn/android/java/src/org/chromium/components/webauthn/GmsCoreUtils.java
++++ b/components/webauthn/android/java/src/org/chromium/components/webauthn/GmsCoreUtils.java
+@@ -4,8 +4,6 @@
+ 
+ package org.chromium.components.webauthn;
+ 
+-import com.google.android.gms.tasks.OnCompleteListener;
+-
+ import org.chromium.base.PackageUtils;
+ import org.chromium.base.ResettersForTesting;
+ import org.chromium.base.task.PostTask;
+@@ -84,13 +82,13 @@ public class GmsCoreUtils {
+      * the inner callback's invocation to the UI thread to avoid contention over state. Task
+      * completion callbacks can be run on a different thread from the one that started the task.
+      */
+-    public static <T> OnCompleteListener<T> wrapCompleteCallback(OnCompleteListener<T> callback) {
+-        return (task) -> {
+-            PostTask.runOrPostTask(
+-                    TaskTraits.UI_USER_VISIBLE,
+-                    () -> {
+-                        callback.onComplete(task);
+-                    });
+-        };
+-    }
++    // public static <T> OnCompleteListener<T> wrapCompleteCallback(OnCompleteListener<T> callback) {
++    //     return (task) -> {
++    //         PostTask.runOrPostTask(
++    //                 TaskTraits.UI_USER_VISIBLE,
++    //                 () -> {
++    //                     callback.onComplete(task);
++    //                 });
++    //     };
++    // }
+ }
+--

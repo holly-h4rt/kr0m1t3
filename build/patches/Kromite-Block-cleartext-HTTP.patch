@@ -1,0 +1,690 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 17:12:45 +0000
+Subject: Block unencrypted HTTP by default
+
+Unencrypted HTTP (http:// and ws://) is now blocked by default on
+desktop and Android: such requests fail with
+ERR_CLEARTEXT_NOT_PERMITTED. A new setting, "Allow unencrypted HTTP
+connections", lets the user allow it again. Turning it on opens a
+confirmation dialog that explains the risk; turning it off needs no
+confirmation.
+
+- IsCleartextPermitted, the feature of the cleartext-permitted flag,
+  becomes a plain feature disabled by default instead of a Cromite
+  feature enabled by default.
+- The setting is a Local State pref, kromite.allow_cleartext_http, off
+  by default. ChromeFeatureListCreator reads it when the FeatureList is
+  created and enables IsCleartextPermitted as an extra override. Extra
+  overrides come after --enable-features and --disable-features, which
+  also carry chrome://flags, so the flag wins when it is set to Enabled
+  or Disabled; on Default, the setting decides. A change applies after
+  a relaunch.
+- Desktop: a toggle in chrome://settings/security, with a confirmation
+  dialog, and a relaunch button shown while the setting differs from
+  the state of the running session, unless the flag is set.
+- Android: a switch in the privacy and security settings, with an
+  AlertDialog. Local State is written at once and the relaunch snackbar
+  of Cromite is shown.
+- Requests that bypass HSTS (LOAD_SHOULD_BYPASS_HSTS) are still
+  allowed. Only the certificate fetchers (AIA, OCSP, CRL) use this load
+  flag, which renderers cannot set; they must use HTTP and their content
+  is signed. Without them, sites with an incomplete certificate chain
+  would fail.
+
+HSTS and HTTPS-Upgrades still run before the block, so most http://
+navigations are upgraded to HTTPS. Pages that fall back to HTTP,
+localhost, devices of the local network, captive portal sign-in pages
+and PAC or WPAD files served over HTTP are blocked until the setting is
+turned on.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/android/chrome_java_sources.gni        |  1 +
+ .../res/xml/privacy_preferences_cromite.xml   |  5 ++
+ .../settings/CleartextHttpSettings.java       | 74 +++++++++++++++++++
+ .../privacy/settings/PrivacySettings.java     |  8 ++
+ chrome/app/generated_resources.grd            |  1 +
+ chrome/app/generated_resources.grd.gritdeps   |  1 +
+ chrome/app/kromite_cleartext_strings.grdp     | 20 +++++
+ .../api/settings_private/prefs_util.cc        |  3 +
+ .../metrics/chrome_feature_list_creator.cc    | 24 ++++--
+ chrome/browser/prefs/browser_prefs.cc         |  2 +
+ .../privacy_page/security/security_page.css   |  1 +
+ .../security/security_page.html.ts            | 28 +++++++
+ .../privacy_page/security/security_page.ts    | 58 ++++++++++++++-
+ .../Kromite-Block-cleartext-HTTP.grdp         | 18 +++++
+ .../settings/security_settings_provider.cc    | 37 ++++++++++
+ .../settings_localized_strings_provider.cc    | 10 +++
+ chrome/common/pref_names.h                    |  6 ++
+ .../Add-IsCleartextPermitted-flag.inc         |  4 +-
+ .../Add-IsCleartextPermitted-flag.inc         |  9 ++-
+ net/url_request/url_request_http_job.cc       |  7 +-
+ 20 files changed, 305 insertions(+), 12 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java
+ create mode 100644 chrome/app/kromite_cleartext_strings.grdp
+ create mode 100644 chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-Block-cleartext-HTTP.grdp
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1020,6 +1020,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/settings/AdBlockPreferences.java",
+   "java/src/org/chromium/chrome/browser/policy/PolicyAuditor.java",
+   "java/src/org/chromium/chrome/browser/policy/PolicyAuditorBridge.java",
++  "java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/GpcSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/PrivacyControlSettings.java",
+   "java/src/org/chromium/chrome/browser/privacy/settings/DoNotTrackSettings.java",
+diff --git a/chrome/android/java/res/xml/privacy_preferences_cromite.xml b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+--- a/chrome/android/java/res/xml/privacy_preferences_cromite.xml
++++ b/chrome/android/java/res/xml/privacy_preferences_cromite.xml
+@@ -126,6 +126,11 @@ found in the LICENSE file.
+         android:key="secure_dns"
+         android:title="@string/settings_secure_dns_title"
+         android:fragment="org.chromium.chrome.browser.privacy.secure_dns.SecureDnsSettings" />
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="allow_cleartext_http"
++        android:title="@string/allow_cleartext_http_title"
++        android:summary="@string/allow_cleartext_http_summary"
++        android:persistent="false" />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:title="@string/dangling_pointer_detector_title"
+         android:summary="@string/dangling_pointer_detector_summary"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java
+new file mode 100644
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/CleartextHttpSettings.java
+@@ -0,0 +1,74 @@
++// Copyright 2026 The Kromite Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++package org.chromium.chrome.browser.privacy.settings;
++
++import static org.chromium.build.NullUtil.assumeNonNull;
++
++import androidx.appcompat.app.AlertDialog;
++import androidx.preference.PreferenceFragmentCompat;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.preferences.Pref;
++import org.chromium.chrome.browser.prefs.LocalStatePrefs;
++import org.chromium.chrome.browser.profiles.ProfileManagerUtils;
++import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
++import org.chromium.components.prefs.PrefService;
++
++/**
++ * Kromite: the switch that allows unencrypted HTTP connections again; they are blocked by default.
++ * Turning it on needs a confirmation. The Local State preference is read when Kromite starts, so a
++ * change applies after a restart, and the cleartext-permitted flag in chrome://flags overrides it.
++ */
++@NullMarked
++public final class CleartextHttpSettings {
++    /** Key of the switch in privacy_preferences_cromite.xml. */
++    private static final String PREF_ALLOW_CLEARTEXT_HTTP = "allow_cleartext_http";
++
++    private CleartextHttpSettings() {}
++
++    /**
++     * Sets up the switch of a settings page.
++     *
++     * @param fragment The settings page that has the switch.
++     * @param requireRestart Called after a change, to offer a restart.
++     */
++    public static void setUp(PreferenceFragmentCompat fragment, Runnable requireRestart) {
++        ChromeSwitchPreference allowSwitch =
++                assumeNonNull(fragment.findPreference(PREF_ALLOW_CLEARTEXT_HTTP));
++        PrefService localState = assumeNonNull(LocalStatePrefs.get());
++        allowSwitch.setChecked(localState.getBoolean(Pref.KROMITE_ALLOW_CLEARTEXT_HTTP));
++        allowSwitch.setOnPreferenceChangeListener(
++                (preference, newValue) -> {
++                    if (!(boolean) newValue) {
++                        // Blocking HTTP again needs no confirmation.
++                        setAllowed(localState, false, requireRestart);
++                        return true;
++                    }
++                    new AlertDialog.Builder(
++                                    preference.getContext(),
++                                    R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                            .setTitle(R.string.allow_cleartext_http_dialog_title)
++                            .setMessage(R.string.allow_cleartext_http_dialog_message)
++                            .setNegativeButton(R.string.cancel, null)
++                            .setPositiveButton(
++                                    R.string.allow_cleartext_http_dialog_confirm,
++                                    (dialog, which) -> {
++                                        allowSwitch.setChecked(true);
++                                        setAllowed(localState, true, requireRestart);
++                                    })
++                            .show();
++                    // The switch only turns on when the dialog is confirmed.
++                    return false;
++                });
++    }
++
++    private static void setAllowed(
++            PrefService localState, boolean allowed, Runnable requireRestart) {
++        localState.setBoolean(Pref.KROMITE_ALLOW_CLEARTEXT_HTTP, allowed);
++        // Write Local State now: a restart may end the process before the delayed write.
++        ProfileManagerUtils.flushPersistentDataForAllProfiles();
++        requireRestart.run();
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -333,6 +333,14 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+             httpsFirstModeLegacySwitchPref.setSummary(getContext().getString(summaryId));
+         }
+ 
++        // Kromite: switch that allows unencrypted HTTP connections again.
++        CleartextHttpSettings.setUp(
++                this,
++                () -> {
++                    var restart = getRequestRestartDelegateSupplier().get();
++                    if (restart != null) restart.RequireRestart();
++                });
++
+         Preference syncAndServicesLink = findPreference(PREF_SYNC_AND_SERVICES_LINK);
+         syncAndServicesLink.setSummary(buildFooterString());
+ 
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -324,6 +324,7 @@ are declared in tools/grit/grit_args.gni.
+       <!-- Settings specific strings -->
+       <part file="settings_strings.grdp" />
+       <part file="kromite_settings_strings.grdp" />
++      <part file="kromite_cleartext_strings.grdp" />
+       <if expr="not is_android">
+         <part file="shared_settings_strings.grdp"/>
+         <part file="settings_search_tag_strings.grdp" />
+diff --git a/chrome/app/generated_resources.grd.gritdeps b/chrome/app/generated_resources.grd.gritdeps
+--- a/chrome/app/generated_resources.grd.gritdeps
++++ b/chrome/app/generated_resources.grd.gritdeps
+@@ -11,6 +11,7 @@ chrome/app/chromeos_strings.grdp
+ chrome/app/extensions_strings.grdp
+ chrome/app/glic_strings.grdp
+ chrome/app/gmc_strings.grdp
++chrome/app/kromite_cleartext_strings.grdp
+ chrome/app/kromite_settings_strings.grdp
+ chrome/app/media_live_preview_strings.grdp
+ chrome/app/media_router_strings.grdp
+diff --git a/chrome/app/kromite_cleartext_strings.grdp b/chrome/app/kromite_cleartext_strings.grdp
+new file mode 100644
+--- /dev/null
++++ b/chrome/app/kromite_cleartext_strings.grdp
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Kromite-Block-cleartext-HTTP: strings of the security settings (included
++     from generated_resources.grd). -->
++<grit-part>
++  <message name="IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_LABEL" desc="Label of a toggle in the security settings. When on, the browser allows unencrypted HTTP connections again. They are blocked by default.">
++    Allow unencrypted HTTP connections
++  </message>
++  <message name="IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_SUB_LABEL" desc="Sub-label of the toggle that allows unencrypted HTTP connections, in the security settings. cleartext-permitted is the name of a flag in chrome://flags and must not be translated.">
++    When off, Kromite refuses http:// pages and connections, which anyone on the network can read and change. Applies after a relaunch. The cleartext-permitted flag in chrome://flags overrides this setting.
++  </message>
++  <message name="IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_TITLE" desc="Title of the confirmation dialog shown before unencrypted HTTP connections are allowed.">
++    Allow unencrypted HTTP connections?
++  </message>
++  <message name="IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_BODY" desc="Body of the confirmation dialog shown before unencrypted HTTP connections are allowed. It explains the risk and the usual reasons to allow them.">
++    Pages, passwords and forms sent over HTTP are not encrypted: anyone on the same network, your internet provider or an attacker can read and change them. The usual reasons to allow HTTP are the sign-in page of a public Wi-Fi network (captive portal) and devices on your local network, such as a router or a printer. Turn this setting off again when you no longer need it. Kromite must be relaunched for the change to apply.
++  </message>
++  <message name="IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_CONFIRM" desc="Button of the confirmation dialog that allows unencrypted HTTP connections.">
++    Allow HTTP
++  </message>
++</grit-part>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -503,6 +503,9 @@ const PrefsUtil::TypedPrefMap& PrefsUtil::GetAllowlistedKeys() {
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)[::safe_browsing::kGeneratedSecuritySettingsBundlePref] =
+       settings_api::PrefType::kNumber;
++  // Kromite: Local State pref, read when Kromite starts.
++  (*s_allowlist)[::prefs::kKromiteAllowCleartextHttp] =
++      settings_api::PrefType::kBoolean;
+ 
+   // Third-party cookie settings page
+   (*s_allowlist)[::prefs::kCookieControlsMode] =
+diff --git a/chrome/browser/metrics/chrome_feature_list_creator.cc b/chrome/browser/metrics/chrome_feature_list_creator.cc
+--- a/chrome/browser/metrics/chrome_feature_list_creator.cc
++++ b/chrome/browser/metrics/chrome_feature_list_creator.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/metrics/chrome_feature_list_creator.h"
+ 
++#include <functional>
+ #include <memory>
+ #include <utility>
+ #include <vector>
+@@ -27,6 +28,7 @@
+ #include "chrome/browser/prefs/chrome_pref_service_factory.h"
+ #include "chrome/common/chrome_paths.h"
+ #include "chrome/common/chrome_switches.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/installer/util/initial_preferences.h"
+ #include "components/content_settings/core/common/features.h"
+ #include "components/network_time/network_time_tracker.h"
+@@ -39,6 +41,7 @@
+ #include "components/webui/flags/pref_service_flags_storage.h"
+ #include "content/public/common/content_switch_dependent_feature_overrides.h"
+ #include "content/public/common/content_switches.h"
++#include "net/base/features.h"
+ #include "services/network/public/cpp/network_switches.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ #include "ui/base/resource/resource_bundle.h"
+@@ -269,13 +272,24 @@ void ChromeFeatureListCreator::SetUpFieldTrials() {
+       about_flags::RegisterAllFeatureVariationParameters(&flags_storage,
+                                                          feature_list.get());
+ 
++  std::vector<base::FeatureList::FeatureOverrideInfo> extra_overrides =
++      content::GetSwitchDependentFeatureOverrides(
++          *base::CommandLine::ForCurrentProcess());
++  // Kromite: the "Allow unencrypted HTTP connections" setting. Extra
++  // overrides are registered after --enable-features and --disable-features,
++  // which also carry chrome://flags: the cleartext-permitted flag wins when it
++  // is set.
++  if (local_state_->GetBoolean(prefs::kKromiteAllowCleartextHttp)) {
++    extra_overrides.emplace_back(
++        std::cref(net::features::kIsCleartextPermitted),
++        base::FeatureList::OVERRIDE_ENABLE_FEATURE);
++  }
++
+   variations::VariationsService* variations_service =
+       metrics_services_manager_->GetVariationsService();
+-  variations_service->SetUpFieldTrials(
+-      variation_ids,
+-      content::GetSwitchDependentFeatureOverrides(
+-          *base::CommandLine::ForCurrentProcess()),
+-      std::move(feature_list), browser_field_trials_.get());
++  variations_service->SetUpFieldTrials(variation_ids, extra_overrides,
++                                       std::move(feature_list),
++                                       browser_field_trials_.get());
+   metrics_services_manager_client_->OnFieldTrialsInitialized();
+ 
+   initial_seed_.reset();
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -1869,6 +1869,8 @@ void RegisterLocalState(PrefRegistrySimple* registry) {
+                              base::Time(), PrefRegistry::LOSSY_PREF);
+   registry->RegisterBooleanPref(
+       policy::policy_prefs::kIntensiveWakeUpThrottlingEnabled, false);
++  // Kromite: unencrypted HTTP is blocked unless the user allows it.
++  registry->RegisterBooleanPref(prefs::kKromiteAllowCleartextHttp, false);
+   registry->RegisterBooleanPref(prefs::kPromotionsEnabled, true);
+ #if BUILDFLAG(IS_WIN) && BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   registry->RegisterBooleanPref(prefs::kFeatureNotificationsEnabled, true);
+diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page.css b/chrome/browser/resources/settings/privacy_page/security/security_page.css
+--- a/chrome/browser/resources/settings/privacy_page/security/security_page.css
++++ b/chrome/browser/resources/settings/privacy_page/security/security_page.css
+@@ -64,6 +64,7 @@ settings-toggle-button:not([disabled]) {
+   padding: 24px var(--cr-section-padding) 8px;
+ }
+ 
++#allowCleartextHttpToggle,
+ #httpsOnlyModeToggle,
+ #passwordsLeakToggle {
+   padding: 0 var(--cr-section-padding);
+diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
+--- a/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/security/security_page.html.ts
+@@ -4,6 +4,8 @@
+ 
+ import {html} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
++import {RestartType} from '../../relaunch_mixin_lit.js';
++
+ import {SafeBrowsingSetting} from './safe_browsing_types.js';
+ import {HttpsFirstModeSetting} from './security_page.js';
+ import type {SettingsSecurityPageElement} from './security_page.js';
+@@ -171,6 +173,19 @@ export function getHtml(this: SettingsSecurityPageElement) {
+       pref-key="generated.password_leak_detection"
+       sub-label="${this.getPasswordsLeakToggleSubLabel_()}">
+   </settings-toggle-button>
++  <settings-toggle-button id="allowCleartextHttpToggle" class="hr"
++      pref-key="kromite.allow_cleartext_http"
++      label="$i18n{kromiteAllowCleartextHttpLabel}"
++      sub-label="$i18n{kromiteAllowCleartextHttpSubLabel}"
++      @settings-boolean-control-change="${this.onAllowCleartextHttpSettingsBooleanControlChange_}"
++      no-set-pref>
++    ${this.shouldShowCleartextHttpRestart_() ? html`
++      <cr-button @click="${this.onCleartextHttpRestartClick_}"
++          slot="more-actions">
++        $i18n{restart}
++      </cr-button>
++    ` : ''}
++  </settings-toggle-button>
+   ${!this.enableHttpsFirstModeNewSettings_ ? html`
+     <settings-toggle-button id="httpsOnlyModeToggle"
+         pref-key="generated.https_first_mode_enabled"
+@@ -224,6 +239,19 @@ export function getHtml(this: SettingsSecurityPageElement) {
+         @close="${this.onDisableSafebrowsingDialogClose_}">
+     </settings-simple-confirmation-dialog>
+   ` : ''}
++  ${this.showAllowCleartextHttpDialog_ ? html`
++    <settings-simple-confirmation-dialog id="allowCleartextHttpDialog"
++        title-text="$i18n{kromiteAllowCleartextHttpDialogTitle}"
++        body-text="$i18n{kromiteAllowCleartextHttpDialogBody}"
++        confirm-text="$i18n{kromiteAllowCleartextHttpDialogConfirm}"
++        @close="${this.onAllowCleartextHttpDialogClose_}">
++    </settings-simple-confirmation-dialog>
++  ` : ''}
++  ${this.shouldShowRelaunchDialog ? html`
++    <relaunch-confirmation-dialog .restartType="${RestartType.RESTART}"
++        @close="${this.onRelaunchDialogClose}">
++    </relaunch-confirmation-dialog>
++  ` : ''}
+ </settings-subpage>
+ <!--_html_template_end_-->`;
+ }
+diff --git a/chrome/browser/resources/settings/privacy_page/security/security_page.ts b/chrome/browser/resources/settings/privacy_page/security/security_page.ts
+--- a/chrome/browser/resources/settings/privacy_page/security/security_page.ts
++++ b/chrome/browser/resources/settings/privacy_page/security/security_page.ts
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
+ import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
+@@ -11,6 +12,7 @@ import '../../controls/controlled_radio_button.js';
+ import '../../controls/settings_radio_group.js';
+ import '../../controls/settings_toggle_button.js';
+ import '../../icons.html.js';
++import '../../relaunch_confirmation_dialog.js';
+ import '../../settings_page/settings_subpage.js';
+ import '../../simple_confirmation_dialog.js';
+ import './secure_dns.js';
+@@ -33,10 +35,12 @@ import type {SettingsToggleButtonElement} from '../../controls/settings_toggle_b
+ import {loadTimeData} from '../../i18n_setup.js';
+ import type {MetricsBrowserProxy} from '../../metrics_browser_proxy.js';
+ import {MetricsBrowserProxyImpl, PrivacyElementInteractions, SafeBrowsingInteractions} from '../../metrics_browser_proxy.js';
++import {RelaunchMixinLit, RestartType} from '../../relaunch_mixin_lit.js';
+ import {routes} from '../../route.js';
+ import type {Route} from '../../router.js';
+ import {Router} from '../../router.js';
+ import {SettingsViewMixinLit} from '../../settings_page/settings_view_mixin_lit.js';
++import type {SettingsSimpleConfirmationDialogElement} from '../../simple_confirmation_dialog.js';
+ import {ContentSettingsTypes} from '../../site_settings/constants.js';
+ import type {SiteSettingsBrowserProxy} from '../../site_settings/site_settings_browser_proxy.js';
+ import {SiteSettingsBrowserProxyImpl} from '../../site_settings/site_settings_browser_proxy.js';
+@@ -62,6 +66,7 @@ export enum HttpsFirstModeSetting {
+ 
+ export interface SettingsSecurityPageElement {
+   $: {
++    allowCleartextHttpToggle: SettingsToggleButtonElement,
+     passwordsLeakToggle: SettingsToggleButtonElement,
+     safeBrowsingDisabled: SettingsCollapseRadioButtonElement,
+     safeBrowsingEnhanced: SettingsCollapseRadioButtonElement,
+@@ -85,8 +90,8 @@ function toSecurityPageInteraction(setting: SafeBrowsingSetting):
+ }
+ 
+ const SettingsSecurityPageElementBase =
+-    HelpBubbleMixinLit(SettingsViewMixinLit(WebUiListenerMixinLit(
+-        I18nMixinLit(PrefServiceObserverMixinLit(CrLitElement)))));
++    HelpBubbleMixinLit(SettingsViewMixinLit(WebUiListenerMixinLit(I18nMixinLit(
++        PrefServiceObserverMixinLit(RelaunchMixinLit(CrLitElement))))));
+ 
+ export class SettingsSecurityPageElement extends
+     SettingsSecurityPageElementBase {
+@@ -127,6 +132,7 @@ export class SettingsSecurityPageElement extends
+       enableHashPrefixRealTimeLookups_: {type: Boolean},
+       hideExtendedReportingRadioButton_: {type: Boolean},
+       showDisableSafebrowsingDialog_: {type: Boolean},
++      showAllowCleartextHttpDialog_: {type: Boolean},
+ 
+       /**
+        * A timestamp that records the last time the user visited this page or
+@@ -150,6 +156,7 @@ export class SettingsSecurityPageElement extends
+       httpsFirstModePref_: {type: Object},
+       passwordLeakDetectionPref_: {type: Object},
+       passwordManagerLeakDetectionPref_: {type: Object},
++      allowCleartextHttpPref_: {type: Object},
+     };
+   }
+ 
+@@ -164,6 +171,7 @@ export class SettingsSecurityPageElement extends
+   protected accessor enableSecurityKeysSubpage_: boolean =
+       loadTimeData.getBoolean('enableSecurityKeysSubpage');
+   protected accessor showDisableSafebrowsingDialog_: boolean = false;
++  protected accessor showAllowCleartextHttpDialog_: boolean = false;
+   private accessor enableHashPrefixRealTimeLookups_: boolean =
+       loadTimeData.getBoolean('enableHashPrefixRealTimeLookups');
+   protected accessor httpsFirstModeUncheckedValues_: HttpsFirstModeSetting[] =
+@@ -190,6 +198,8 @@ export class SettingsSecurityPageElement extends
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
+   private accessor passwordManagerLeakDetectionPref_:
+       chrome.settingsPrivate.PrefObject<boolean>|undefined;
++  private accessor allowCleartextHttpPref_:
++      chrome.settingsPrivate.PrefObject<boolean>|undefined;
+ 
+   private metricsBrowserProxy_: MetricsBrowserProxy =
+       MetricsBrowserProxyImpl.getInstance();
+@@ -205,6 +215,7 @@ export class SettingsSecurityPageElement extends
+       'generated.password_leak_detection': 'passwordLeakDetectionPref_',
+       'profile.password_manager_leak_detection':
+           'passwordManagerLeakDetectionPref_',
++      'kromite.allow_cleartext_http': 'allowCleartextHttpPref_',
+     });
+   }
+ 
+@@ -509,6 +520,49 @@ export class SettingsSecurityPageElement extends
+     focusWithoutInk(this.$.safeBrowsingDisabled);
+   }
+ 
++  /**
++   * Kromite: allowing unencrypted HTTP needs a confirmation, blocking it
++   * again does not.
++   */
++  protected onAllowCleartextHttpSettingsBooleanControlChange_() {
++    if (this.$.allowCleartextHttpToggle.checked) {
++      this.showAllowCleartextHttpDialog_ = true;
++    } else {
++      this.$.allowCleartextHttpToggle.sendPrefChange();
++    }
++  }
++
++  protected onAllowCleartextHttpDialogClose_() {
++    const dialog =
++        this.shadowRoot.querySelector<SettingsSimpleConfirmationDialogElement>(
++            '#allowCleartextHttpDialog');
++    assert(dialog);
++    if (dialog.wasConfirmed()) {
++      this.$.allowCleartextHttpToggle.sendPrefChange();
++    } else {
++      this.$.allowCleartextHttpToggle.resetToPrefValue();
++    }
++    this.showAllowCleartextHttpDialog_ = false;
++    focusWithoutInk(this.$.allowCleartextHttpToggle);
++  }
++
++  /**
++   * Kromite: the setting is read when Kromite starts, and the
++   * cleartext-permitted flag overrides it.
++   */
++  protected shouldShowCleartextHttpRestart_(): boolean {
++    return !!this.allowCleartextHttpPref_ &&
++        !loadTimeData.getBoolean('kromiteCleartextHttpSetByFlag') &&
++        this.allowCleartextHttpPref_.value !==
++            loadTimeData.getBoolean('kromiteCleartextHttpAllowed');
++  }
++
++  protected onCleartextHttpRestartClick_(e: Event) {
++    // Prevent the click from reaching the toggle.
++    e.stopPropagation();
++    this.performRestart(RestartType.RESTART);
++  }
++
+   protected onEnhancedProtectionExpandClicked_() {
+     this.recordInteractionHistogramOnExpandButtonClicked_(
+         SafeBrowsingSetting.ENHANCED);
+diff --git a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-Block-cleartext-HTTP.grdp b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-Block-cleartext-HTTP.grdp
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/Kromite-Block-cleartext-HTTP.grdp
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<grit-part>
++      <message name="IDS_ALLOW_CLEARTEXT_HTTP_TITLE" desc="Title of a switch in the privacy and security settings. When on, the browser allows unencrypted HTTP connections again. They are blocked by default.">
++        Allow unencrypted HTTP connections
++      </message>
++      <message name="IDS_ALLOW_CLEARTEXT_HTTP_SUMMARY" desc="Summary of the switch that allows unencrypted HTTP connections. cleartext-permitted is the name of a flag and must not be translated.">
++        When off, Kromite refuses http:// pages and connections, which anyone on the network can read and change. Applies after a restart. The cleartext-permitted flag overrides this setting.
++      </message>
++      <message name="IDS_ALLOW_CLEARTEXT_HTTP_DIALOG_TITLE" desc="Title of the confirmation dialog shown before unencrypted HTTP connections are allowed.">
++        Allow unencrypted HTTP connections?
++      </message>
++      <message name="IDS_ALLOW_CLEARTEXT_HTTP_DIALOG_MESSAGE" desc="Message of the confirmation dialog shown before unencrypted HTTP connections are allowed. It explains the risk and the usual reasons to allow them.">
++        Pages, passwords and forms sent over HTTP are not encrypted: anyone on the same network, your internet provider or an attacker can read and change them. The usual reasons to allow HTTP are the sign-in page of a public Wi-Fi network (captive portal) and devices on your local network, such as a router or a printer. Turn this setting off again when you no longer need it. Kromite must be restarted for the change to apply.
++      </message>
++      <message name="IDS_ALLOW_CLEARTEXT_HTTP_DIALOG_CONFIRM" desc="Button of the confirmation dialog that allows unencrypted HTTP connections.">
++        Allow HTTP
++      </message>
++</grit-part>
+diff --git a/chrome/browser/ui/webui/settings/security_settings_provider.cc b/chrome/browser/ui/webui/settings/security_settings_provider.cc
+--- a/chrome/browser/ui/webui/settings/security_settings_provider.cc
++++ b/chrome/browser/ui/webui/settings/security_settings_provider.cc
+@@ -4,15 +4,44 @@
+ 
+ #include "chrome/browser/ui/webui/settings/security_settings_provider.h"
+ 
++#include <string>
++#include <string_view>
++
++#include "base/base_switches.h"
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "chrome/browser/ssl/https_upgrades_util.h"
+ #include "components/content_settings/core/common/features.h"
+ #include "components/safe_browsing/core/common/features.h"
+ #include "components/safe_browsing/core/common/hashprefix_realtime/hash_realtime_utils.h"
+ #include "content/public/browser/web_ui_data_source.h"
++#include "net/base/features.h"
+ 
+ namespace settings {
+ 
++namespace {
++
++// Kromite: whether --enable-features or --disable-features, which also carry
++// the chrome://flags entries, set IsCleartextPermitted. The "Allow
++// unencrypted HTTP connections" setting is then ignored.
++bool IsCleartextHttpSetByFlag() {
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  for (const char* features_switch :
++       {::switches::kEnableFeatures, ::switches::kDisableFeatures}) {
++    std::string features = command_line.GetSwitchValueASCII(features_switch);
++    for (std::string_view feature :
++         base::FeatureList::SplitFeatureListString(features)) {
++      if (feature == net::features::kIsCleartextPermitted.name) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
++}  // namespace
++
+ void AddSecurityData(content::WebUIDataSource* html_source) {
+   html_source->AddBoolean("enableHttpsFirstModeNewSettings",
+                           IsBalancedModeAvailable());
+@@ -35,6 +64,14 @@ void AddSecurityData(content::WebUIDataSource* html_source) {
+       "enableBlockV8OptimizerOnUnfamiliarSites",
+       base::FeatureList::IsEnabled(
+           content_settings::features::kBlockV8OptimizerOnUnfamiliarSites));
++
++  // Kromite: state of unencrypted HTTP in this session, to offer a relaunch
++  // after the "Allow unencrypted HTTP connections" setting changes.
++  html_source->AddBoolean(
++      "kromiteCleartextHttpAllowed",
++      base::FeatureList::IsEnabled(net::features::kIsCleartextPermitted));
++  html_source->AddBoolean("kromiteCleartextHttpSetByFlag",
++                          IsCleartextHttpSetByFlag());
+ }
+ 
+ }  // namespace settings
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -2745,6 +2745,16 @@ void AddPrivacyStrings(content::WebUIDataSource* html_source,
+       {"manageCertificates", IDS_SETTINGS_MANAGE_CERTIFICATES},
+       {"manageCertificatesDescription",
+        IDS_SETTINGS_MANAGE_CERTIFICATES_DESCRIPTION},
++      {"kromiteAllowCleartextHttpLabel",
++       IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_LABEL},
++      {"kromiteAllowCleartextHttpSubLabel",
++       IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_SUB_LABEL},
++      {"kromiteAllowCleartextHttpDialogTitle",
++       IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_TITLE},
++      {"kromiteAllowCleartextHttpDialogBody",
++       IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_BODY},
++      {"kromiteAllowCleartextHttpDialogConfirm",
++       IDS_SETTINGS_KROMITE_ALLOW_CLEARTEXT_HTTP_DIALOG_CONFIRM},
+       {"contentSettings", IDS_SETTINGS_CONTENT_SETTINGS},
+       {"siteSettings", IDS_SETTINGS_SITE_SETTINGS},
+       {"siteSettingsDescription", IDS_SETTINGS_SITE_SETTINGS_DESCRIPTION},
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -2332,6 +2332,12 @@ inline constexpr char kBackgroundModePortalAutostartGranted[] =
+ inline constexpr char kHardwareAccelerationModeEnabled[] =
+     "hardware_acceleration_mode.enabled";
+ 
++// Kromite: Local State boolean, true when the user allows unencrypted HTTP
++// connections again. Read when the FeatureList is created, so a change
++// applies after a restart.
++inline constexpr char kKromiteAllowCleartextHttp[] =
++    "kromite.allow_cleartext_http";
++
+ #if BUILDFLAG(IS_WIN)
+ // Set to true if process isolation mode is enabled.
+ inline constexpr char kProcessIsolationEnabled[] = "isolation_state.enabled";
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/Add-IsCleartextPermitted-flag.inc b/cromite_flags/chrome/browser/about_flags_cc/Add-IsCleartextPermitted-flag.inc
+--- a/cromite_flags/chrome/browser/about_flags_cc/Add-IsCleartextPermitted-flag.inc
++++ b/cromite_flags/chrome/browser/about_flags_cc/Add-IsCleartextPermitted-flag.inc
+@@ -2,7 +2,9 @@
+ 
+     {"cleartext-permitted",
+      "Allow cleartext traffic",
+-     "Allow insecure connections over HTTP", kOsAll,
++     "Allow insecure connections over HTTP. Default: the \"Allow unencrypted "
++     "HTTP connections\" security setting, off unless changed there.",
++     kOsAll,
+      FEATURE_VALUE_TYPE(net::features::kIsCleartextPermitted)},
+ 
+ #endif
+diff --git a/cromite_flags/net/base/features_cc/Add-IsCleartextPermitted-flag.inc b/cromite_flags/net/base/features_cc/Add-IsCleartextPermitted-flag.inc
+--- a/cromite_flags/net/base/features_cc/Add-IsCleartextPermitted-flag.inc
++++ b/cromite_flags/net/base/features_cc/Add-IsCleartextPermitted-flag.inc
+@@ -1,3 +1,6 @@
+-CROMITE_FEATURE(kIsCleartextPermitted,
+-                "IsCleartextPermitted",
+-                base::FEATURE_ENABLED_BY_DEFAULT);
++// Kromite: unencrypted HTTP is blocked by default. A plain BASE_FEATURE, so
++// that the "Allow unencrypted HTTP connections" setting decides while the
++// cleartext-permitted flag is on Default (see ChromeFeatureListCreator).
++BASE_FEATURE(kIsCleartextPermitted,
++             "IsCleartextPermitted",
++             base::FEATURE_DISABLED_BY_DEFAULT);
+diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
+--- a/net/url_request/url_request_http_job.cc
++++ b/net/url_request/url_request_http_job.cc
+@@ -396,7 +396,12 @@ std::unique_ptr<URLRequestJob> URLRequestHttpJob::Create(URLRequest* request) {
+       }
+     }
+ 
+-    if (base::FeatureList::IsEnabled(net::features::kIsCleartextPermitted) == false) {
++    // Kromite: unencrypted HTTP is blocked unless allowed by the setting or
++    // the cleartext-permitted flag. Requests that bypass HSTS because they
++    // must use HTTP (certificate fetches: AIA, OCSP, CRL, whose content is
++    // signed) are still allowed.
++    if (!base::FeatureList::IsEnabled(net::features::kIsCleartextPermitted) &&
++        !(request->load_flags() & LOAD_SHOULD_BYPASS_HSTS)) {
+       return std::make_unique<URLRequestErrorJob>(request,
+                                                   ERR_CLEARTEXT_NOT_PERMITTED);
+     }
+--

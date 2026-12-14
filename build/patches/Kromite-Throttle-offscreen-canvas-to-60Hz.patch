@@ -1,0 +1,51 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:43:45 +0000
+Subject: Throttle offscreen canvas to 60Hz
+
+Enable kThrottleOffscreenCanvasTo60Hz by default (it is disabled in Chromium
+159) so that OffscreenCanvas and Worker requestAnimationFrame() are throttled
+to 60 Hz like the main thread, on displays with a higher refresh rate.
+
+Without it, a site can measure the real refresh rate of the screen from the
+BeginFrame timestamps of an OffscreenCanvas running in a Worker, bypassing the
+60 Hz limit that the Set the screen frame rate to 60 Hz patch applies to the
+main thread. Like that patch, it relies on kThrottleMainFrameTo60Hz
+(throttle-main-thread-to-60hz), which stays enabled by default.
+
+The new throttle-offscreen-canvas-to-60hz flag in chrome://flags can disable
+it.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ cc/base/features.cc                                    |  1 +
+ .../Kromite-Throttle-offscreen-canvas-to-60Hz.inc      | 10 ++++++++++
+ 2 files changed, 11 insertions(+)
+ create mode 100644 cromite_flags/chrome/browser/about_flags_cc/Kromite-Throttle-offscreen-canvas-to-60Hz.inc
+
+diff --git a/cc/base/features.cc b/cc/base/features.cc
+--- a/cc/base/features.cc
++++ b/cc/base/features.cc
+@@ -200,6 +200,7 @@ BASE_FEATURE_PARAM(int,
+ CROMITE_FEATURE(kThrottleMainFrameTo60Hz, "ThrottleMainFrameTo60Hz", base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kThrottleOffscreenCanvasTo60Hz, base::FEATURE_DISABLED_BY_DEFAULT);
++SET_CROMITE_FEATURE_ENABLED(kThrottleOffscreenCanvasTo60Hz);
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ BASE_FEATURE(kThrottleMainFrameTo60HzWebView,
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/Kromite-Throttle-offscreen-canvas-to-60Hz.inc b/cromite_flags/chrome/browser/about_flags_cc/Kromite-Throttle-offscreen-canvas-to-60Hz.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/about_flags_cc/Kromite-Throttle-offscreen-canvas-to-60Hz.inc
+@@ -0,0 +1,10 @@
++#ifdef FLAG_SECTION
++
++    {"throttle-offscreen-canvas-to-60hz",
++     "Throttle OffscreenCanvas frame rate to 60hz",
++     "Throttle OffscreenCanvas and Worker requestAnimationFrame() to 60fps, "
++     "even when VSync rate is higher. It applies only when "
++     "throttle-main-thread-to-60hz is enabled.", kOsAll,
++     FEATURE_VALUE_TYPE(features::kThrottleOffscreenCanvasTo60Hz)},
++
++#endif
+--

@@ -1,0 +1,44 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 21:37:30 +0000
+Subject: Fix SKIP_SSL_HOST_STATE data type bit
+
+Add-setting-to-clear-data-on-exit defines the modifier flag
+content::BrowsingDataRemover::DATA_TYPE_SKIP_SSL_HOST_STATE as 1 << 28.
+Since DATA_TYPE_CONTENT_END is 1 << 27, this is exactly
+chrome_browsing_data_remover::DATA_TYPE_EMBEDDER_BEGIN, that is
+DATA_TYPE_HISTORY. As a result:
+- every deletion that includes browsing history (Clear browsing data,
+  clear on exit/at start) skips clearing the SSL host state (certificate
+  error exceptions), although that code runs for the cache data type;
+- the bounce tracking mitigation (BTM) clearer, which adds the flag, also
+  requests the deletion of the whole browsing history, and BTM treats the
+  deletion as a history deletion (ShouldBtmDeleteInteractionRecords).
+
+The bug is inherited from Cromite (already present in Cromite 153) and
+should be reported upstream to uazo.
+
+Move the flag to the highest bit (1 << 63), outside both the content and
+the embedder (Chrome) datatype ranges; all users refer to the constant by
+name and need no other change.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ content/public/browser/browsing_data_remover.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/content/public/browser/browsing_data_remover.h b/content/public/browser/browsing_data_remover.h
+--- a/content/public/browser/browsing_data_remover.h
++++ b/content/public/browser/browsing_data_remover.h
+@@ -153,7 +153,10 @@ class BrowsingDataRemover {
+   // Modifier flag used by Chrome to preserve SSL host state during a clear.
+   // Keep this outside the content datatype range and distinct from runtime
+   // modifiers such as DATA_TYPE_LOGICAL_CLEAR.
+-  static constexpr DataType DATA_TYPE_SKIP_SSL_HOST_STATE = 1 << 28;
++  // It must also stay outside the embedder datatype range, which starts at
++  // DATA_TYPE_CONTENT_END << 1 (chrome_browsing_data_remover::DATA_TYPE_HISTORY):
++  // use the highest bit, far above every content and Chrome datatype.
++  static constexpr DataType DATA_TYPE_SKIP_SSL_HOST_STATE = DataType{1} << 63;
+ 
+   // Data stored by APIs in The Privacy Sandbox (https://privacysandbox.com/).
+   static constexpr DataType DATA_TYPE_PRIVACY_SANDBOX =
+--

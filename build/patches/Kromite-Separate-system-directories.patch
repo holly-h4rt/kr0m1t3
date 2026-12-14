@@ -1,0 +1,55 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 5 Dec 2026 22:06:38 +0000
+Subject: Use Kromite system directories
+
+Kromite is a separate application that can be installed next to Chromium
+and Cromite, so it does not read the system-wide directories of Chromium:
+- Linux: external extensions in /usr/share/kromite/extensions (was
+  /usr/share/chromium/extensions) and native messaging hosts in
+  /etc/kromite/native-messaging-hosts (was /etc/chromium/native-messaging-hosts);
+- Windows: native messaging hosts registry key SOFTWARE\Kromite\NativeMessagingHosts
+  (was SOFTWARE\Chromium\NativeMessagingHosts). The upstream fallback to the
+  Google Chrome key is unchanged.
+The user-level native messaging directory already follows the Kromite user
+data directory, and the policy directory is /etc/kromite/policies.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/extensions/api/messaging/launch_context_win.cc | 2 +-
+ chrome/common/chrome_paths.cc                                 | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/extensions/api/messaging/launch_context_win.cc b/chrome/browser/extensions/api/messaging/launch_context_win.cc
+--- a/chrome/browser/extensions/api/messaging/launch_context_win.cc
++++ b/chrome/browser/extensions/api/messaging/launch_context_win.cc
+@@ -64,7 +64,7 @@ bool GetManifestPathWithFlags(HKEY root_key,
+                               std::wstring* result) {
+ #if BUILDFLAG(CHROMIUM_BRANDING)
+   static constexpr wchar_t kChromiumNativeMessagingRegistryKey[] =
+-      L"SOFTWARE\\Chromium\\NativeMessagingHosts";
++      L"SOFTWARE\\Kromite\\NativeMessagingHosts";
+ 
+   // Try to read the path using the Chromium-specific registry for Chromium.
+   // If that fails, fallback to Chrome-specific registry key below.
+diff --git a/chrome/common/chrome_paths.cc b/chrome/common/chrome_paths.cc
+--- a/chrome/common/chrome_paths.cc
++++ b/chrome/common/chrome_paths.cc
+@@ -59,7 +59,7 @@ const base::FilePath::CharType kFilepathSinglePrefExtensions[] =
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+     FILE_PATH_LITERAL("/usr/share/google-chrome/extensions");
+ #else
+-    FILE_PATH_LITERAL("/usr/share/chromium/extensions");
++    FILE_PATH_LITERAL("/usr/share/kromite/extensions");
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ 
+ #endif  // BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+@@ -480,7 +480,7 @@ bool PathProvider(int key, base::FilePath* result) {
+           "/etc/opt/chrome_for_testing/native-messaging-hosts"));
+ #else
+       cur = base::FilePath(
+-          FILE_PATH_LITERAL("/etc/chromium/native-messaging-hosts"));
++          FILE_PATH_LITERAL("/etc/kromite/native-messaging-hosts"));
+ #endif
+ #endif  // !BUILDFLAG(IS_MAC)
+       break;
+--

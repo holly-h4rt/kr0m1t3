@@ -1,0 +1,194 @@
+From: askanen <hello@askanen.ch>
+Date: Fri, 11 Dec 2026 18:04:30 +0000
+Subject: Fix adblock security issues
+
+
+Fixes in the eyeo ad blocker inherited from Cromite:
+- DNS alias (CNAME) blocking: the subscription snapshot was moved into
+  ClassifyRequest inside the loop over the aliases, so only the first host
+  was checked and every alias was compared against no filter list.
+  ClassifyRequest now takes the snapshot by reference.
+- Filter list downloads no longer send the profile's cookies.
+- A downloaded list must start with "[Adblock ...]" or with a "!" comment:
+  an HTML error page or any other file no longer replaces the installed list.
+- "! Redirect:" headers are ignored, so a third-party list cannot send every
+  client to another host.
+- uBlock Origin scriptlets ("##+js(...)") are skipped instead of being stored
+  as element hiding selectors, where they invalidated whole batches of CSS
+  selectors (BadBlock Lite).
+- The Kromite experimental filters (privileged list) are served by the filter
+  mirror instead of the master branch.
+- Filter lists are checked at most once a day: lists that expire after 1 hour
+  were downloaded again at nearly every startup, mostly unchanged.
+---
+ .../resource_classification_runner_impl.cc    |  4 +++-
+ .../core/classifier/resource_classifier.h     |  2 +-
+ .../classifier/resource_classifier_impl.cc    |  2 +-
+ .../classifier/resource_classifier_impl.h     |  2 +-
+ .../test/mock_resource_classifier.h           |  2 +-
+ .../core/converter/flatbuffer_converter.cc    |  5 +++++
+ .../adblock/core/converter/parser/metadata.cc | 20 +++++++++++--------
+ .../adblock/core/converter/parser/metadata.h  |  4 +++-
+ .../core/net/adblock_resource_request_impl.cc |  2 ++
+ .../core/subscription/subscription_config.cc  |  2 +-
+ 10 files changed, 30 insertions(+), 15 deletions(-)
+
+diff --git a/components/adblock/content/browser/resource_classification_runner_impl.cc b/components/adblock/content/browser/resource_classification_runner_impl.cc
+--- a/components/adblock/content/browser/resource_classification_runner_impl.cc
++++ b/components/adblock/content/browser/resource_classification_runner_impl.cc
+@@ -286,8 +286,10 @@ ResourceClassificationRunnerImpl::CheckRequestFilterMatchInternal(
+     replace_host.SetHostStr(alias);
+     alias_url = request_url.ReplaceComponents(replace_host);
+ 
++    // Kromite: the snapshot is no longer moved here; it was emptied after the
++    // first host and every DNS alias was then checked against no filter list.
+     auto classification_result = resource_classifier->ClassifyRequest(
+-        std::move(subscription_collections), alias_url, frame_hierarchy,
++        subscription_collections, alias_url, frame_hierarchy,
+         adblock_resource_type, sitekey);
+ 
+     if (classification_result.decision == ClassificationDecision::Allowed) {
+diff --git a/components/adblock/core/classifier/resource_classifier.h b/components/adblock/core/classifier/resource_classifier.h
+--- a/components/adblock/core/classifier/resource_classifier.h
++++ b/components/adblock/core/classifier/resource_classifier.h
+@@ -55,7 +55,7 @@ class ResourceClassifier
+   };
+ 
+   virtual ClassificationResult ClassifyRequest(
+-      const SubscriptionService::Snapshot subscription_collections,
++      const SubscriptionService::Snapshot& subscription_collections,
+       const GURL& request_url,
+       const std::vector<GURL>& frame_hierarchy,
+       ContentType content_type,
+diff --git a/components/adblock/core/classifier/resource_classifier_impl.cc b/components/adblock/core/classifier/resource_classifier_impl.cc
+--- a/components/adblock/core/classifier/resource_classifier_impl.cc
++++ b/components/adblock/core/classifier/resource_classifier_impl.cc
+@@ -327,7 +327,7 @@ absl::optional<GURL> CheckRewriteWithSingleCollection(
+ ResourceClassifierImpl::~ResourceClassifierImpl() = default;
+ 
+ ClassificationResult ResourceClassifierImpl::ClassifyRequest(
+-    const SubscriptionService::Snapshot subscription_collections,
++    const SubscriptionService::Snapshot& subscription_collections,
+     const GURL& request_url,
+     const std::vector<GURL>& frame_hierarchy,
+     ContentType content_type,
+diff --git a/components/adblock/core/classifier/resource_classifier_impl.h b/components/adblock/core/classifier/resource_classifier_impl.h
+--- a/components/adblock/core/classifier/resource_classifier_impl.h
++++ b/components/adblock/core/classifier/resource_classifier_impl.h
+@@ -29,7 +29,7 @@ class ResourceClassifierImpl final : public ResourceClassifier {
+   ResourceClassifierImpl() = default;
+ 
+   ClassificationResult ClassifyRequest(
+-      const SubscriptionService::Snapshot subscription_collections,
++      const SubscriptionService::Snapshot& subscription_collections,
+       const GURL& request_url,
+       const std::vector<GURL>& frame_hierarchy,
+       ContentType content_type,
+diff --git a/components/adblock/core/classifier/test/mock_resource_classifier.h b/components/adblock/core/classifier/test/mock_resource_classifier.h
+--- a/components/adblock/core/classifier/test/mock_resource_classifier.h
++++ b/components/adblock/core/classifier/test/mock_resource_classifier.h
+@@ -29,7 +29,7 @@ class MockResourceClassifier : public ResourceClassifier {
+   MockResourceClassifier();
+   MOCK_METHOD(ClassificationResult,
+               ClassifyRequest,
+-              (const SubscriptionService::Snapshot,
++              (const SubscriptionService::Snapshot&,
+                const GURL&,
+                const std::vector<GURL>&,
+                ContentType,
+diff --git a/components/adblock/core/converter/flatbuffer_converter.cc b/components/adblock/core/converter/flatbuffer_converter.cc
+--- a/components/adblock/core/converter/flatbuffer_converter.cc
++++ b/components/adblock/core/converter/flatbuffer_converter.cc
+@@ -104,6 +104,11 @@ void FlatbufferConverter::ConvertFilter(
+   if (base::StartsWith(filter_str, kCommentPrefix) || filter_str.empty()) {
+     return;
+   }
++  // Kromite: uBlock Origin scriptlets ("##+js(...)") are not element hiding
++  // selectors; stored as such they invalidate a whole batch of CSS selectors.
++  if (filter_str.find("##+js(") != std::string_view::npos) {
++    return;
++  }
+ 
+   auto separator_pos = filter_str.find('#');
+   FilterType filter_type = FilterType::Url;
+diff --git a/components/adblock/core/converter/parser/metadata.cc b/components/adblock/core/converter/parser/metadata.cc
+--- a/components/adblock/core/converter/parser/metadata.cc
++++ b/components/adblock/core/converter/parser/metadata.cc
+@@ -60,13 +60,9 @@ absl::optional<Metadata> Metadata::FromStream(std::istream& filter_stream) {
+     if (key == "homepage") {
+       homepage = value;
+     } else if (key == "redirect") {
+-      auto url = GURL(value);
+-      if (url.is_valid()) {
+-        redirect_url = url;
+-      } else {
+-        VLOG(1) << "[eyeo] Invalid redirect URL: " << value
+-                << ". Will not redirect.";
+-      }
++      // Kromite: "! Redirect:" is ignored, a third-party list must not be able
++      // to send every client to a host of its choice.
++      VLOG(1) << "[eyeo] Ignoring redirect URL: " << value;
+     } else if (key == "title") {
+       title = value;
+     } else if (key == "version") {
+@@ -109,12 +105,20 @@ Metadata::~Metadata() = default;
+ 
+ // static
+ bool Metadata::IsValidAdblockHeader(const std::string& adblock_header) {
+-  if ((true)) return true;
+   static base::NoDestructor<re2::RE2> adblock_header_re("^\\[Adblock.*\\]");
+   std::string adblock_header_trimmed;
+ 
+   base::TrimWhitespaceASCII(adblock_header, base::TRIM_ALL,
+                             &adblock_header_trimmed);
++  // Kromite: a list must start with "[Adblock ...]" or with a "!" comment
++  // (BadBlock, 1Hosts). Anything else (an HTML error page, a random file) is
++  // refused instead of replacing the installed list.
++  if (base::StartsWith(adblock_header_trimmed, "\xEF\xBB\xBF")) {
++    adblock_header_trimmed.erase(0, 3);
++  }
++  if (base::StartsWith(adblock_header_trimmed, "!")) {
++    return true;
++  }
+   if (!re2::RE2::FullMatch(re2::StringPiece(adblock_header_trimmed.data(),
+                                             adblock_header_trimmed.size()),
+                            *adblock_header_re)) {
+diff --git a/components/adblock/core/converter/parser/metadata.h b/components/adblock/core/converter/parser/metadata.h
+--- a/components/adblock/core/converter/parser/metadata.h
++++ b/components/adblock/core/converter/parser/metadata.h
+@@ -44,7 +44,9 @@ class Metadata {
+ 
+   static constexpr base::TimeDelta kDefaultExpirationInterval = base::Days(5);
+   static constexpr base::TimeDelta kMaxExpirationInterval = base::Days(14);
+-  static constexpr base::TimeDelta kMinExpirationInterval = base::Hours(1);
++  // Kromite: lists are checked at most once a day (the mirror is updated
++  // daily), instead of every startup for lists that expire after 1 hour.
++  static constexpr base::TimeDelta kMinExpirationInterval = base::Days(1);
+ 
+  private:
+   Metadata(std::string homepage,
+diff --git a/components/adblock/core/net/adblock_resource_request_impl.cc b/components/adblock/core/net/adblock_resource_request_impl.cc
+--- a/components/adblock/core/net/adblock_resource_request_impl.cc
++++ b/components/adblock/core/net/adblock_resource_request_impl.cc
+@@ -119,6 +119,8 @@ void AdblockResourceRequestImpl::StartInternal() {
+   request->url = url_;
+   request->method = MethodToString();
+   request->load_flags = net::LOAD_BYPASS_CACHE | net::LOAD_DISABLE_CACHE;
++  // Kromite: filter list downloads never carry the profile's cookies.
++  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+   loader_ =
+       network::SimpleURLLoader::Create(std::move(request), kTrafficAnnotation);
+ 
+diff --git a/components/adblock/core/subscription/subscription_config.cc b/components/adblock/core/subscription/subscription_config.cc
+--- a/components/adblock/core/subscription/subscription_config.cc
++++ b/components/adblock/core/subscription/subscription_config.cc
+@@ -287,7 +287,7 @@ const std::vector<KnownSubscriptionInfo>& config::GetKnownSubscriptions() {
+        SubscriptionUiVisibility::Visible,
+        SubscriptionFirstRunBehavior::SubscribeAtFirstRun,
+        SubscriptionPrivilegedFilterStatus::AllowedAndChecked},
+-      {GURL("https://raw.githubusercontent.com/askanen/kromite/master/tools/filters/experimental-cromite-filters.txt"),
++      {GURL(GetHost() + "kromite-experimental.txt"),
+        "Kromite experimental filters",
+        {},
+        SubscriptionUiVisibility::Visible,
+--
