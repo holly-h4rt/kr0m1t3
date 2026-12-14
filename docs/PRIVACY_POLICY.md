@@ -37,11 +37,9 @@ to tell whether you are offline.
 
 - **Update check (Android):** off unless you tick it at first start or in About Kromite. Kromite then asks
   `github.com/askanen/kromite/releases` for the latest version at most every 3 days (an hour later after a failure).
-  On Windows and Linux there is no built-in update check.
 - **Search suggestions:** off by default. When on, what you type in the address bar is sent to your search engine
   (DuckDuckGo by default), with your IP address and its cookies. Text that looks like a password, a local file name or
   a URL that is normally encrypted is never sent. A single word is always searched, never looked up as a host name.
-- **Extension updates (desktop):** off by default. When on, the list of your extensions is sent to Google's servers.
 - **Native Android autofill:** off by default. When on, the address of the page is sent to the autofill app you chose.
 - **Extensions:** an extension you install can read and change what you browse, depending on its permissions. Its own
   privacy policy applies.
@@ -68,8 +66,8 @@ These protections are not complete. If you need strong anonymity, use [Tor Brows
 
 ## Disabled features
 
-These Chromium features are disabled and can't be turned back on: Safe Browsing, unwanted software protection
-(Windows), crash and log upload, usage statistics, RLZ, Chrome Variations, sign-in and sync, Privacy Sandbox, Translate,
+These Chromium features are disabled and can't be turned back on: Safe Browsing, unwanted software protection,
+crash and log upload, usage statistics, RLZ, Chrome Variations, sign-in and sync, Privacy Sandbox, Translate,
 spelling suggestions, Touch to Search, image descriptions, speech to text, SSL certificate reporting, push messaging,
 network time, surveys, media licence and DRM provisioning, Data Saver (only the `Save-Data` header can be sent), and
 network predictions (DNS prefetch, preconnect, page prefetch).
@@ -81,9 +79,8 @@ Google components are never downloaded or updated. Crashes are recorded only on 
 By default, Kromite keeps no history, deletes the cache, passwords and form data at startup, and on Android closes
 tabs on exit. You can change these settings.
 
-Browsing data is stored on disk without encryption, as in Chromium; protecting it is left to the operating system. On
-Windows, only cookies are encrypted. Incognito mode keeps its data in memory and deletes it when the last incognito
-window closes; it doesn't hide your browsing from websites, your network or your internet provider.
+Browsing data is stored on disk without encryption, as in Chromium; protecting it is left to the operating system.
+Incognito mode keeps its data in memory and deletes it when the last incognito window closes; it doesn't hide your browsing from websites, your network or your internet provider.
 
 The new tab page shows sites built from your own browsing, stored locally and never sent.
 

@@ -51,14 +51,11 @@ def vtuple(v):
 
 
 def stable_versions():
-    out = {}
-    for platform in ("android", "linux", "win"):
-        try:
-            data = json.loads(fetch(HISTORY.format(platform)))
-            out[platform] = data["versions"][0]["version"]
-        except Exception as e:  # informative only
-            out[platform] = f"unknown ({e.__class__.__name__})"
-    return out
+    try:
+        data = json.loads(fetch(HISTORY.format("android")))
+        return {"android": data["versions"][0]["version"]}
+    except Exception as e:  # informative only
+        return {"android": f"unknown ({e.__class__.__name__})"}
 
 
 def feed_fixes():

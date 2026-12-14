@@ -43,32 +43,19 @@ echo >>../.gclient "    \"url\"         : '$CHR_SOURCE@$VERSION_SHA',"
 echo >>../.gclient "    \"deps_file\"   : 'DEPS',"
 echo >>../.gclient "    \"managed\"     : False,"
 
-# for windows
-# exclude everything but not "microsoft_dxheaders"
+# exclude unneeded deps
 echo >>../.gclient "    \"custom_deps\" : {"
-echo >>../.gclient "        \"src/third_party/apache-windows-arm64\": None,"
-echo >>../.gclient "        \"src/third_party/updater/chrome_win_x86\": None,"
-echo >>../.gclient "        \"src/third_party/updater/chrome_win_x86_64\": None,"
-echo >>../.gclient "        \"src/third_party/updater/chromium_win_x86\": None,"
-echo >>../.gclient "        \"src/third_party/updater/chromium_win_x86_64\": None,"
 echo >>../.gclient "        \"src/third_party/gperf\": None,"
 echo >>../.gclient "        \"src/third_party/lighttpd\": None,"
 echo >>../.gclient "        \"src/third_party/lzma_sdk/bin/host_platform\": None,"
-echo >>../.gclient "        \"src/third_party/lzma_sdk/bin/win64\": None,"
 echo >>../.gclient "        \"src/third_party/perl\": None,"
-echo >>../.gclient "        \"src/tools/skia_goldctl/win\": None,"
-echo >>../.gclient "        \"src/third_party/screen-ai/windows_amd64\": None,"
-echo >>../.gclient "        \"src/third_party/screen-ai/windows_386\": None,"
 echo >>../.gclient "        \"src/third_party/cronet_android_mainline_clang/linux-amd64\": None,"
 echo >>../.gclient "        \"src/testing/libfuzzer/fuzzers/wasm_corpus\": None,"
 echo >>../.gclient "    },"
 
 echo >>../.gclient "    \"custom_hooks\" : ["
 echo >>../.gclient "        { 'name': 'ciopfs_linux', 'pattern': '.', 'action': ['echo', 'ciopfs_linux hook override'] },"
-echo >>../.gclient "        { 'name': 'win_toolchain', 'pattern': '.', 'action': ['echo', 'win_toolchain hook override'] },"
-echo >>../.gclient "        { 'name': 'rc_win', 'pattern': '.', 'action': ['echo', 'rc_win hook override'] },"
 echo >>../.gclient "        { 'name': 'rc_linux', 'pattern': '.', 'action': ['echo', 'rc_linux hook override'] },"
-echo >>../.gclient "        { 'name': 'apache_win32', 'pattern': '.', 'action': ['echo', 'apache_win32 hook override'] },"
 echo >>../.gclient "    ],"
 
 echo >>../.gclient "    \"custom_vars\": {"
@@ -78,7 +65,7 @@ echo >>../.gclient "       \"codesearch\": 'Debug',"
 echo >>../.gclient "    },"
 echo >>../.gclient "  },"
 echo >>../.gclient "]"
-echo >>../.gclient "target_os=['android','win']"
+echo >>../.gclient "target_os=['android']"
 
 echo -e ${RED} -------- .gclient dump ${NC}
 cat ../.gclient

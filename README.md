@@ -31,8 +31,6 @@ The two browsers never share a profile, and kr0m1t3 does not import anything fro
 |---|---|---|
 | Chromium base | 153 | 159.0.8154.59 |
 | Android package | `org.cromite.cromite` | `org.askanen.kromite` |
-| Linux profile | `~/.config/chromium` | `~/.config/kromite` |
-| Linux system directories | `/etc/cromite` (policies), `/etc/chromium`, `/usr/share/chromium` | `/etc/kromite`, `/usr/share/kromite` |
 | Updates, filters and help | `uazo/cromite` | `askanen/kromite` |
 | Default search engine | Google | DuckDuckGo |
 | Google and Bing in the search engines | Yes, plus Google in English and the @gemini and @aimode shortcuts | No |
@@ -77,10 +75,8 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 - **Hardened defaults, as in Vanadium** (the GrapheneOS browser): origin-keyed processes, no default browser promos
   and no AI mode button for third-party search engines. Each one can be switched back in `chrome://flags`.
 - **Fixes** for bugs inherited from Cromite: certificate exceptions not cleared with history, a crash with the
-  `chromium:` scheme, ad element hiding on prerendered pages, and every tab crashing on Windows with Chromium 159
-  (fonts fingerprinting mitigation), no sound in MP4 videos on Android (AAC), the "Default behavior" buttons of Cromite
-  site settings on desktop, and `chrome://adblock-internals` sometimes blank. The new Skills data of Chromium 159 is
-  also cleared on exit.
+  `chromium:` scheme, ad element hiding on prerendered pages, no sound in MP4 videos on Android (AAC), and
+  `chrome://adblock-internals` sometimes blank. The new Skills data of Chromium 159 is also cleared on exit.
 - **Safer ad blocker:** trackers hidden behind a DNS alias (CNAME) are blocked again (the check was broken in Cromite),
   filter list downloads carry no cookies, a list that is not a filter list (an error page, for example) can no longer
   replace the installed one, and lists can no longer redirect to another server. Filter lists are checked once a day instead of at nearly every
@@ -96,8 +92,6 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 - **Secure DNS fallback:** the default secure DNS is a list, Quad9 (unfiltered), Digitale Gesellschaft, Control D
   (unfiltered) and AdGuard (unfiltered). When a provider refuses a request, as Quad9 does from France, Kromite asks the
   next one and tries the refused provider again later. No startup probes are sent to every provider.
-- **Windows network sandbox:** Kromite grants its folder the access the network process sandbox needs, which only the
-  Chrome installer did (see below).
 - **Branding:** name, yellow logo and application identifiers.
 
 ## Docs
@@ -118,30 +112,16 @@ Each release contains the following files:
 | Platform | File |
 |---|---|
 | Android arm64 | [arm64_ChromePublic.apk](https://github.com/askanen/kromite/releases/latest/download/arm64_ChromePublic.apk) |
-| Linux x64 | [chrome-lin64.tar.gz](https://github.com/askanen/kromite/releases/latest/download/chrome-lin64.tar.gz) |
-| Linux x64, Debian and Ubuntu | `kromite-stable_<version>-1_amd64.deb` |
-| Linux x64, Fedora and openSUSE | `kromite-stable-<version>-1.x86_64.rpm` |
-| Windows x64 | [chrome-win.zip](https://github.com/askanen/kromite/releases/latest/download/chrome-win.zip) |
-
-On Arch Linux and its derivatives, the [`kromite-bin` PKGBUILD](./packaging/aur/kromite-bin/PKGBUILD) repackages the
-`.deb` of the latest release: download it and run `makepkg -si` in its folder. It is not on the AUR yet, because AUR
-account registration is currently closed.
-
-The `.deb` and `.rpm` packages install Kromite in `/opt/askanen/kromite`, with a menu entry and the `kromite` command.
-Unlike the Chromium packages they are built from, they add no package repository nor signing key to your system: there
-are no automatic updates, install the package of each new release.
 
 And also:
 
-- `arm64_ChromePublic.apk.mapping`: the proguard file for Java stack trace deobfuscation;
-- `updateurl.txt`: the [chrlauncher](https://github.com/henrypp/chrlauncher) autoupdate file for Windows.
+- `arm64_ChromePublic.apk.mapping`: the proguard file for Java stack trace deobfuscation.
 
 The fonts component used by the font fingerprinting protection on Android (`fonts_component.zip`, the same file as
 Cromite's, signed by uazo) and the ad block filter lists are served from
 [askanen.github.io/kromite](https://askanen.github.io/kromite/components/query4_0.json), not attached to releases.
 
-Other targets built by Cromite (Android arm and x86_64, System WebView, Vanilla Chromium for tests) may be published
-later.
+Only Android arm64 builds are supported and published.
 
 ### F-Droid
 

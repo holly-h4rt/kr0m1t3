@@ -53,8 +53,6 @@ No, it would require Play Store binary blobs.
 ## Why is Google not in the search engines?
 Kromite uses DuckDuckGo by default and doesn't offer Google or Microsoft Bing. You can still add any search engine:
 
-- desktop: Settings > Search engine > Manage search engines and site search > Add, with
-  `https://www.google.com/search?q=%s`, then "Make default";
 - Android: run one search on the site, then pick it under "Recently visited" in Settings > Search engine.
 
 ## Why can't I open http:// sites?

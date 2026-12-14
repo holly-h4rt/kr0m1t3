@@ -49,23 +49,11 @@ cd $WORKSPACE/chromium/src
 #pgo for android-arm64 are no more public - see https://issues.chromium.org/issues/372686816
 #python3 tools/update_pgo_profiles.py --target=android-arm64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
 python3 tools/update_pgo_profiles.py --target=android-desktop-arm64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
-python3 tools/update_pgo_profiles.py --target=android-desktop-x64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
-python3 tools/update_pgo_profiles.py --target=android-arm32 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
-python3 tools/update_pgo_profiles.py --target=win64 update --gs-url-base=chromium-optimization-profiles/pgo_profiles
-python3 tools/update_pgo_profiles.py --target=linux update --gs-url-base=chromium-optimization-profiles/pgo_profiles
 python3 v8/tools/builtins-pgo/download_profiles.py download --depot-tools third_party/depot_tools --check-v8-revision
 python3 tools/download_optimization_profile.py --newest_state=chrome/android/profiles/newest.txt \
   --local_state=chrome/android/profiles/local.txt \
   --output_name=chrome/android/profiles/afdo.prof \
   --gs_url_base=chromeos-prebuilt/afdo-job/llvm
-python3 tools/download_optimization_profile.py --newest_state=chrome/android/profiles/arm.newest.txt \
-  --local_state=chrome/android/profiles/arm.local.txt \
-  --output_name=chrome/android/profiles/arm.afdo.prof \
-  --gs_url_base=chromeos-prebuilt/afdo-job/llvm
-
-echo -e ${RED} -------- download x86_64 android image ${NC}
-#echo -e "\$ParanoidMode CheckIntegrity\n\nchromium/third_party/android_sdk/public/avds/android-31/google_apis/x86_64 Ur_zl6_BRKRkf_9X3SMZ3eH2auoOyJ2kLslpTZZwi3gC" | .cipd_client ensure -ensure-file - -root $WORKSPACE/chromium/src/.android
-#echo -e "\$ParanoidMode CheckIntegrity\n\nchromium/third_party/android_sdk/public/emulator gMHhUuoQRKfxr-MBn3fNNXZtkAVXtOwMwT7kfx8jkIgC\nchromium/third_party/android_sdk/public/system-images/android-31/google_apis/x86_64 R6Jh5_P21Euu-kdb11zcNjdJKN4vV1mdQTb8t4gph4IC" | .cipd_client ensure -ensure-file - -root $WORKSPACE/chromium/src/.emulator_sdk
 
 echo -e ${RED} -------- download kythe resources ${NC}
 wget https://chromium.googlesource.com/chromium/tools/build/+/main/recipes/recipe_modules/codesearch/resources/add_kythe_metadata.py?format=TEXT -O ~/add_kythe_metadata.py.base64
@@ -94,16 +82,8 @@ wget https://github.com/clangd/clangd/releases/download/snapshot_20250518/clangd
 unzip clangd_indexing_tools-linux-snapshot_20250518.zip
 rm clangd_indexing_tools-linux-snapshot_20250518.zip
 
-echo -e ${RED} -------- download rc ${NC}
-cd $WORKSPACE/chromium/src
-python3 third_party/depot_tools/download_from_google_storage.py	\
-    --no_resume \
-    --bucket chromium-browser-clang/rc \
-    -s build/toolchain/win/rc/linux64/rc.sha1
-
 echo -e ${RED} -------- download clang prebuilds ${NC}
 cd $WORKSPACE/chromium/src
-python3 tools/clang/scripts/update.py --package=clang --host-os=win --no-clear=true
 python3 tools/clang/scripts/update.py --package=clang --host-os=linux --no-clear=true
 
 echo -e ${RED} -------- bootstrap python3 for gn ${NC}

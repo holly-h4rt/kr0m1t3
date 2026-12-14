@@ -33,8 +33,6 @@ Chromium versions. Before reporting a bug, check whether it also happens in the 
 Useful information for a crash:
 
 - **Android:** `adb logcat | grep -E '( cr_|kromite|chromium)'`, or the dump from `chrome://crashes`.
-- **Linux:** start Kromite from a terminal and copy the output.
-- **Windows:** the dump from `chrome://crashes`.
 
 ### Security issues
 
@@ -91,8 +89,7 @@ Keep the diff to what the change needs: no unrelated whitespace or formatting ch
 A pull request that changes a patch must show that it works. In the pull request, include:
 
 1. **The patches apply:** the full list applies with `git am` on the Chromium version of `build/RELEASE`.
-2. **Kromite builds:** the platform you built for (Linux x64, Windows x64 or Android arm64) and the end of the build
-   output.
+2. **Kromite builds:** the Android arm64 build and the end of the build output.
 3. **A test at runtime:** the device or emulator, the steps you followed, and the result before and after the change.
 4. **Screenshots or logs** that show the result (screenshot, logcat, console output, a fingerprinting test page…).
 5. **An explanation of the code**, in your own words: what each part of the patch does and why.
