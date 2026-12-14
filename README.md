@@ -2,7 +2,7 @@
 
 <img src="docs/images/kromite_icon.png" width="128" alt="Kromite logo" title="Kromite - take back your browser!" />
 
-# kr0m1t3 (a cromite fork(a Bromite fork)) - Take back your browser
+# kr0m1t3 (a kromite fork(a cromite fork(a Bromite fork)) - Take back your browser
 
 A privacy-focused [Chromium](https://www.chromium.org/Home) browser with built-in ad blocking,<br>
 based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [Bromite](https://github.com/bromite/bromite) by csagan5.
