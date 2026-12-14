@@ -2,9 +2,7 @@
 
 <img src="docs/images/kromite_icon.png" width="128" alt="Kromite logo" title="Kromite - take back your browser!" />
 
-# Kromite
-
-**Take back your browser.**
+# kr0m1t3 (a cromite fork(a Bromite fork)) - Take back your browser
 
 A privacy-focused [Chromium](https://www.chromium.org/Home) browser with built-in ad blocking,<br>
 based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [Bromite](https://github.com/bromite/bromite) by csagan5.
@@ -13,30 +11,6 @@ based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [B
 <img src="https://img.shields.io/badge/Chromium-159.0.8154.59-4285f4" alt="Chromium version" />
 <a href="https://github.com/uazo/cromite"><img src="https://img.shields.io/badge/based%20on-Cromite-5e9a42" alt="based on Cromite" /></a>
 <a href="./LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="license" /></a>
-
-[Goals](#goals) · [Kromite and Cromite](#kromite-and-cromite) · [Releases](#releases) · [Docs](#docs) · [Contributing](#contributing) · [Credits](#credits) · [License](#license)
-
-</div>
-
-> [!NOTE]
-> **Status:** the first Kromite release, based on Chromium 159.0.8154.59, is available for Android arm64,
-> Windows x64 and Linux x64.
-
-Kromite is available for **Android arm64-v8a** (Android 10 and above), **Windows x64** and **Linux x64**.
-
-## Goals
-
-Like Cromite, Kromite's goal is to:
-
-- limit the features built into the browser that can be used as a platform for tracking users' habits, and, if it is
-  not technically possible, disable them and leave it up to the user to choose whether to re-enable them;
-- limit the close integration between the browser and its manufacturer;
-- not let the excellent research work done by uazo with Cromite, and by csagan5 with Bromite, be lost.
-
-Kromite keeps Cromite's patches on recent Chromium versions **without changing their spirit**: every protection of
-Cromite is kept, and adapted when Chromium changes the code it relies on. In the same spirit as Cromite, Kromite would
-like to encourage closer collaboration between non-profit, open source browsers: everything we find in Cromite's
-patches is documented in [Notes for Cromite](./docs/UPSTREAM_NOTES.md), so that it can be merged back upstream.
 
 ## Privacy limitations
 
