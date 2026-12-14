@@ -46,11 +46,7 @@ Also disable gamepadconnected and gamepaddisconnected, see https://jshelter.org/
 - (DESKTOP) Enable HighEfficiencyMode by default
 - (DESKTOP) Enable percent based scrolling for mousewheel
 - (DESKTOP) Enable Keyboard Layout API mitigation
-- (WINDOWS) Disable Windows ClearType Text Tuner setting (active in rdp sessions)
-- (WINDOWS) Hide the presence of the webcam if the user has not given permission
-- (WINDOWS) PublicKeyCredential fingerprinting mitigations, see #1758
 - (DESKTOP) Disable Bluetooth API by default
-- (WINDOWS) Disable the use of non-standard and local fonts
 - (ANDROID) Replaces system fonts with a predefined set (https://github.com/uazo/cromite/issues/1829)
 
 #### Tracking navigation
@@ -181,9 +177,6 @@ Prevents the unauthorised use by the user of proxies or man-in-the-middle attack
 - (ANDROID) Browser auto updater
 - (ANDROID) Disable Android AppRestrictions
 - (DESKTOP) Disable Google side panel search companion feature
-- (WINDOWS) Enable file system access blocklist
-- (WINDOWS) Improve the browser sandbox by enabling network service sandbox and CIG in windows
-- (WINDOWS) Disable dynamic code using ACG by default
 
 #### UI
 - Disable all promo dialogs
@@ -241,7 +234,6 @@ Prevents the unauthorised use by the user of proxies or man-in-the-middle attack
 - Exit on failure of inclusion
 - (ANDROID) Add option to force tablet UI
 - (ANDROID) Allows you to keep the toolbar open at all times (disabled by default - fingerprinting risk, activate with caution)
-- (WINDOWS) Lock Profile Cookie Database (enabled by default in chromium)
 
 #### Experimental
 - Ask to restart on connection change

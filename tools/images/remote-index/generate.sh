@@ -5,8 +5,7 @@ if [[ -z "${INDEX_VERSION}" ]]; then
    exit 1
 fi
 
-FLD=/storage/images/$INDEX_VERSION/android/true/x64
-test -d $FLD || FLD=/casefold/storage/images/$INDEX_VERSION/android/true/x64
+FLD=/storage/images/$INDEX_VERSION/android/true/arm64
 test -d $FLD || echo "wrong directory" && exit 1
 
 cp $FLD/cromite.idx .
