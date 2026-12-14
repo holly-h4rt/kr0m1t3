@@ -7,6 +7,8 @@
 A privacy-focused [Chromium](https://www.chromium.org/Home) browser with built-in ad blocking,<br>
 based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [Bromite](https://github.com/bromite/bromite) by csagan5.
 
+Kromite is built and supported on **Android arm64** only. There are no Linux, Windows, Android arm32 or Android x64 builds.
+
 <a href="https://github.com/askanen/kromite/releases/latest"><img src="https://img.shields.io/github/v/release/askanen/kromite?label=release&color=e6b012" alt="current Kromite release" /></a>
 <img src="https://img.shields.io/badge/Chromium-159.0.8154.59-4285f4" alt="Chromium version" />
 <a href="https://github.com/uazo/cromite"><img src="https://img.shields.io/badge/based%20on-Cromite-5e9a42" alt="based on Cromite" /></a>
@@ -99,7 +101,7 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 - [Privacy Policy](./docs/PRIVACY_POLICY.md)
 - [Features](./docs/FEATURES.md)
 - [FAQ](./docs/FAQ.md)
-- [How to build](./docs/HOW_TO_BUILD.md)
+- [How to build](./docs/HOW_TO_BUILD.md): Android arm64 only
 - [Patch list](./docs/PATCHES.md)
 - [Notes for Cromite](./docs/UPSTREAM_NOTES.md): bugs found in Cromite and porting notes for Chromium 159
 
@@ -107,21 +109,14 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 
 All built versions are published as [releases](https://github.com/askanen/kromite/releases).
 
-Each release contains the following files:
+Only Android arm64 is built and published:
 
-| Platform | File |
-|---|---|
-| Android arm64 | [arm64_ChromePublic.apk](https://github.com/askanen/kromite/releases/latest/download/arm64_ChromePublic.apk) |
-
-And also:
-
+- [arm64_ChromePublic.apk](https://github.com/askanen/kromite/releases/latest/download/arm64_ChromePublic.apk): the browser APK;
 - `arm64_ChromePublic.apk.mapping`: the proguard file for Java stack trace deobfuscation.
 
 The fonts component used by the font fingerprinting protection on Android (`fonts_component.zip`, the same file as
 Cromite's, signed by uazo) and the ad block filter lists are served from
 [askanen.github.io/kromite](https://askanen.github.io/kromite/components/query4_0.json), not attached to releases.
-
-Only Android arm64 builds are supported and published.
 
 ### F-Droid
 
