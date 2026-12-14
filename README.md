@@ -15,14 +15,14 @@ based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [B
 ## Privacy limitations
 
 > [!WARNING]
-> Kromite's privacy features, including anti-fingerprinting mitigations (which are not comprehensive), **are not to be
+> kr0m1t3's privacy features, including anti-fingerprinting mitigations (which are not comprehensive), **are not to be
 > considered useful for journalists and people living in countries with freedom limitations**. Please look at
 > [Tor Browser](https://www.torproject.org/download/) in such cases (better to use the desktop version).
 
 Please note that this project is not free of bugs and that changing the behaviour of a browser can be risky and not
 without problems.
 
-## Kromite and Cromite
+## Kromite and Cromite (who edited it? ed edited it)
 
 Kromite is a **separate application**, not an update of Cromite: you can keep Cromite and install Kromite next to it.
 The two browsers never share a profile, and Kromite does not import anything from Cromite or Chromium.
