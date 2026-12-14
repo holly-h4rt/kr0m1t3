@@ -262,7 +262,7 @@ request, please read [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## Credits
 
-Kromite would not exist without:
+kr0m1t3 would not exist without:
 
 - **[uazo](https://github.com/uazo)** and **[Cromite](https://github.com/uazo/cromite)**, on which Kromite is entirely
   based: most of Kromite's patches come from Cromite;
@@ -281,10 +281,6 @@ Kromite would not exist without:
 - the [Chromium project](https://www.chromium.org/Home) and its developers;
 - [austinhuang0131](https://github.com/austinhuang0131) for the original SVG icon, recolored for Kromite.
 
-## Donate
-
-Kromite does not ask for donations. If you want to support the work it is built on, please consider donating to
-Cromite through [PayPal](https://www.paypal.com/pools/c/9hEHZ6tElk).
 
 ## License
 
