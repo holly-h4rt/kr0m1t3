@@ -1,16 +1,16 @@
 #!/bin/bash
 
 install_rclone() {
-  wget https://github.com/rclone/rclone/releases/download/v1.64.0/rclone-v1.64.0-linux-amd64.zip
-  unzip rclone-v1.64.0-linux-amd64.zip
-  rm rclone-v1.64.0-linux-amd64.zip
+  wget https://github.com/rclone/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.zip
+  unzip rclone-v1.76.1-linux-amd64.zip
+  rm rclone-v1.76.1-linux-amd64.zip
 
   # mkdir -p  ~/.config/rclone
   # echo "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
 }
 
-test -d rclone-v1.64.0-linux-amd64 || install_rclone
-export rclone=rclone-v1.64.0-linux-amd64/rclone
+test -d rclone-v1.76.1-linux-amd64 || install_rclone
+export rclone=rclone-v1.76.1-linux-amd64/rclone
 
 rm -rf filters || true
 mkdir filters

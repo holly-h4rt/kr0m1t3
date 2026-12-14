@@ -61,8 +61,8 @@ base64 -d ~/add_kythe_metadata.py.base64 >~/add_kythe_metadata.py
 echo -e "infra/tools/package_index/linux-amd64 latest" | .cipd_client ensure -ensure-file - -root ~/package_index/latest
 
 cd $WORKSPACE/
-wget https://github.com/kythe/kythe/releases/download/v0.0.55/kythe-v0.0.55.tar.gz
-tar xfz kythe-v0.0.55.tar.gz
+wget https://github.com/kythe/kythe/releases/download/v0.0.76/kythe-v0.0.76.tar.gz
+tar xfz kythe-v0.0.76.tar.gz
 
 # removed since fail download with
 # https://commondatastorage.9oo91eapis.qjz9zk/chromium-browser-clang/Linux_x64/translation_unit-llvmorg-14-init-5759-g02895eed-1.tgz 
@@ -78,9 +78,9 @@ CXX=clang++ ./configure.py --bootstrap
 
 echo -e ${RED} -------- download clang indexer ${NC}
 cd $WORKSPACE/
-wget https://github.com/clangd/clangd/releases/download/snapshot_20250518/clangd_indexing_tools-linux-snapshot_20250518.zip
-unzip clangd_indexing_tools-linux-snapshot_20250518.zip
-rm clangd_indexing_tools-linux-snapshot_20250518.zip
+wget https://github.com/clangd/clangd/releases/download/snapshot_20260913/clangd_indexing_tools-linux-snapshot_20260913.zip
+unzip clangd_indexing_tools-linux-snapshot_20260913.zip
+rm clangd_indexing_tools-linux-snapshot_20260913.zip
 
 echo -e ${RED} -------- download clang prebuilds ${NC}
 cd $WORKSPACE/chromium/src

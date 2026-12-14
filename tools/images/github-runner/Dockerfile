@@ -91,7 +91,9 @@ RUN export ARCH=$(echo ${TARGETPLATFORM} | cut -d / -f2) \
 
 # Dumb Init
 RUN export ARCH=$(echo ${TARGETPLATFORM} | cut -d / -f2) \
-    && curl -Ls  -o /usr/local/bin/dumb-init https://github.com/Yelp/dumb-init/releases/download/v1.2.2/dumb-init_1.2.2_${ARCH} \
+    && if [ "$ARCH" = "amd64" ]; then export ARCH=x86_64 ; fi \
+    && if [ "$ARCH" = "arm64" ]; then export ARCH=aarch64 ; fi \
+    && curl -Ls  -o /usr/local/bin/dumb-init https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_${ARCH} \
     && chmod +x /usr/local/bin/dumb-init
 
 #AWS client
@@ -109,9 +111,9 @@ RUN chmod +x ./patched/runsvc.sh /usr/local/bin/startup.sh
 
 USER runner
 
-RUN wget https://github.com/docker/buildx/releases/download/v0.10.4/buildx-v0.10.4.linux-amd64 && \
+RUN wget https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.linux-amd64 && \
     mkdir -p /home/runner/.docker/cli-plugins && \
-    mv buildx-v0.10.4.linux-amd64 /home/runner/.docker/cli-plugins/docker-buildx && \
+    mv buildx-v0.39.1.linux-amd64 /home/runner/.docker/cli-plugins/docker-buildx && \
     chmod +x /home/runner/.docker/cli-plugins/docker-buildx
 
 ENV HTTP_PROXY="http://127.0.0.1:8118"
