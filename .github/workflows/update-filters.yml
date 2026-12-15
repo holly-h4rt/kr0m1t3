@@ -79,7 +79,7 @@ jobs:
               rm -f "$tmp"
               [ -s "$prev" ] && cp "$prev" "main/out/filters/$file"
             fi
-          done < main/tools/images/update-cromite-org/filters-sources.txt
+          done < main/tools/filters/filters-sources.txt
 
       # -------------------------------
       # Kromite experimental filters: served from this mirror like the other

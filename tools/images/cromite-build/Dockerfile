@@ -13,7 +13,6 @@ WORKDIR /home/lg/working_dir
 
 COPY pre-start.sh .
 COPY goma_auth.py .
-COPY casupload .
 
 COPY generic_android31.textpb .
 
