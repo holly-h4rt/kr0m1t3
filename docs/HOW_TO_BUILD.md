@@ -47,3 +47,17 @@ please note that these commands are valid for the Android arm64 build.
 
 all release builds are done via the [action available](https://github.com/uazo/cromite/blob/master/.github/workflows/build_cromite.yaml) from which you can see the mode I have adopted.
 
+## Unsigned release build
+
+The [Build unsigned release](../.github/workflows/build-unsigned-release.yaml) workflow builds the Android arm64
+release APK on the `kr0m1t3-local` runner and removes the signature Chromium adds. It needs no keystore and uploads
+the result as a workflow artifact. Download the artifact and sign the APK with the release key; run `zipalign` first
+if the workflow reported that it could not find it:
+
+```
+zipalign -f -P 16 4 arm64_ChromePublic.apk arm64_ChromePublic-aligned.apk
+apksigner sign --ks release.keystore --out arm64_ChromePublic.apk arm64_ChromePublic-aligned.apk
+```
+
+The workflow is manual and owner-only, like the local build workflow.
+
