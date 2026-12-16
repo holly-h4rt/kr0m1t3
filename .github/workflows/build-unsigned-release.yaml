@@ -1,0 +1,66 @@
+name: Build unsigned release
+
+# Builds an Android arm64 release APK on the maintainer's self-hosted runner
+# and removes the APK signature, so the result can be signed with the release
+# key offline. The build environment lives outside this repository: the runner
+# provides the build script through KR0M1T3_CI_BUILD (or the older
+# KROMITE_CI_BUILD).
+#
+# The workflow is manual and owner-only, like build-local.yaml. It needs no
+# release keystore or signing secret.
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'Build targets'
+        required: true
+        default: 'android'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kr0m1t3-local-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'holly-h4rt/kr0m1t3' && github.actor == 'holly-h4rt'
+    runs-on: kr0m1t3-local
+    timeout-minutes: 1440
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          BUILD_SCRIPT="${KR0M1T3_CI_BUILD:-${KROMITE_CI_BUILD:-}}"
+          test -n "$BUILD_SCRIPT" || { echo "KR0M1T3_CI_BUILD (or KROMITE_CI_BUILD) is not set on this runner"; exit 1; }
+          unset USE_KEYSTORE KEYSTORE_PASSWORD
+          rm -rf "$RUNNER_TEMP/kr0m1t3-unsigned"
+          bash "$BUILD_SCRIPT" "$GITHUB_WORKSPACE" "$TARGETS" "$RUNNER_TEMP/kr0m1t3-unsigned"
+
+      - name: Remove APK signatures
+        run: |
+          mapfile -d '' APKS < <(find "$RUNNER_TEMP/kr0m1t3-unsigned" -type f -name '*.apk' -print0)
+          if [ "${#APKS[@]}" -eq 0 ]; then
+            echo "No APK found in $RUNNER_TEMP/kr0m1t3-unsigned"
+            exit 1
+          fi
+          python3 .github/scripts/strip_apk_signature.py -- "${APKS[@]}"
+          find "$RUNNER_TEMP/kr0m1t3-unsigned" -type f -name '*.idsig' -delete
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kr0m1t3-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/kr0m1t3-unsigned/
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
