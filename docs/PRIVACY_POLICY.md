@@ -86,9 +86,9 @@ The new tab page shows sites built from your own browsing, stored locally and ne
 
 ## Android and Google
 
-kr0m1t3 removes the references to Google Play services, Firebase Cloud Messaging, Play In-App Updates and ML Kit, so
-it sends no browsing data to Google directly. Android itself may still collect information through its own APIs; an
-alternative Android system reduces that risk.
+kr0m1t3 removes the Google Play services, Firebase Cloud Messaging, Play In-App Updates and ML Kit libraries and their
+references from the build, so it sends no browsing data to Google directly. It is not distributed through Google Play.
+Android itself may still collect information through its own APIs; an alternative Android system reduces that risk.
 
 ## Contact and changes
 

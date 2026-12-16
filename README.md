@@ -69,8 +69,10 @@ of them, kr0m1t3 adds a few patches of its own, each one in a separate file (`bu
 - **AI Mode turned off:** the AI Mode eligibility requests to Google, the AI Mode popup and buttons of the address bar
   and the new tab page, Lens hand-over to AI Mode, the contextual tasks side panel and WebMCP are disabled by default,
   following Vanadium. Each one can be switched back in `chrome://flags`.
-- **New Google integrations of Chromium 159 removed** on Android: Firebase Cloud Messaging, Play In-App Updates,
-  Google Play services in WebAuthn and ML Kit.
+- **No Google Play support and no Google Play libraries** on Android: the Google Play services, Firebase Cloud
+  Messaging, Play In-App Updates (Play Core), Google Play services in WebAuthn and ML Kit integrations added in
+  Chromium 159 are removed from the build and from the APK, not only disabled. kr0m1t3 is not distributed through
+  Google Play.
 - **No Google or Bing search:** DuckDuckGo is the default search engine, and neither Google nor Microsoft Bing is
   offered as a search engine any more, nor are the @gemini and @aimode shortcuts.
 - **Universal Opt-Out disabled:** Cromite's own Global Privacy Control setting stays in charge.
@@ -108,6 +110,7 @@ of them, kr0m1t3 adds a few patches of its own, each one in a separate file (`bu
 ## Releases
 
 All built versions are published as [releases](https://github.com/holly-h4rt/kr0m1t3/releases).
+kr0m1t3 is not distributed on Google Play, F-Droid or any other app store.
 
 Only Android arm64 is built and published:
 
@@ -117,10 +120,6 @@ Only Android arm64 is built and published:
 The fonts component used by the font fingerprinting protection on Android (`fonts_component.zip`, the same file as
 Cromite's, signed by uazo) and the ad block filter lists are served from
 [holly-h4rt.github.io/kr0m1t3](https://holly-h4rt.github.io/kr0m1t3/components/query4_0.json), not attached to releases.
-
-### F-Droid
-
-kr0m1t3 has no F-Droid repository yet.
 
 ### Auto-update on Android
 

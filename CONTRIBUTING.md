@@ -52,7 +52,9 @@ it should add a flag in `chrome://flags` to turn it back on, as the other patche
 
 These patches will be refused:
 
-- anything that brings back a Google or Microsoft Bing service, search engine or integration;
+- anything that brings back a Google or Microsoft Bing service, search engine or integration, including Google Play,
+  Google Play services, Firebase, GMS, ML Kit and Play Core;
+- anything that adds an app store distribution channel, including F-Droid or Google Play;
 - telemetry, tracking, or requests to third parties that the user did not ask for;
 - anything that weakens a protection enabled by default;
 - changes unrelated to privacy or security (cosmetic changes, features found in other browsers).

@@ -21,14 +21,15 @@ kr0m1t3 uses Cromite's [Internal firewall patch](../build/patches/Internal-firew
 connections, and [ungoogled-chromium: no special hosts/domains](../build/patches/ungoogled-chromium-no-special-hosts-domains.patch)
 to remove the code that points to Google servers (despite its name, this patch has nothing to do with the
 ungoogled-chromium project). On Android, kr0m1t3 also removes the Google integrations added in Chromium 159: Firebase
-Cloud Messaging, Play In-App Updates, Google Play services in WebAuthn and ML Kit.
+Cloud Messaging, Play In-App Updates (Play Core), Google Play services in WebAuthn and ML Kit.
 
 ## Does kr0m1t3 support DRM media?
 No. It is unclear whether a DRM licence retrieved from outside is bound to the device, and how to delete it properly.
 
-## Is kr0m1t3 on the Play Store or F-Droid?
-Neither, for now. Download it from the [releases](https://github.com/holly-h4rt/kr0m1t3/releases). On Android, the
-built-in updater can notify you of new versions (you can turn it on at first start, or later in About kr0m1t3).
+## Where can I download kr0m1t3?
+From the [releases](https://github.com/holly-h4rt/kr0m1t3/releases). kr0m1t3 is not distributed on Google Play,
+F-Droid or any other app store. On Android, the built-in updater can notify you of new versions (you can turn it on at
+first start, or later in About kr0m1t3).
 
 ## Does kr0m1t3 support extensions on Android?
 Yes, experimentally: extensions are on by default and can be turned off in Settings > Developer options. They can't be
@@ -48,7 +49,7 @@ Yes, but it is off by default, because it sends the address of the page to the a
 on in the settings.
 
 ## Does kr0m1t3 support casting media content?
-No, it would require Play Store binary blobs.
+No, it would require the proprietary Google Play services libraries.
 
 ## Why is Google not in the search engines?
 kr0m1t3 uses DuckDuckGo by default and doesn't offer Google or Microsoft Bing. You can still add any search engine:
