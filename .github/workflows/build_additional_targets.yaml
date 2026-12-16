@@ -37,7 +37,7 @@ jobs:
     runs-on: ${{ github.event.inputs.type }}
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v2
+        uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
         with:
           path: cromite
           ref: ${{ github.event.inputs.sha }}
