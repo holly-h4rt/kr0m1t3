@@ -1,0 +1,60 @@
+From: askanen <hello@askanen.ch>
+Date: Sun, 13 Dec 2026 01:00:00 +0000
+Subject: Fix blank chrome://adblock-internals page
+
+The page calls AdblockInternalsPageHandler.getRemote() for every call,
+and getRemote() binds a new pipe each time. On DOMContentLoaded, refresh()
+and initializeTestpagesFLSubscriptionButtonText() each bind one in the
+same task. AdblockInternalsUI::BindInterface() keeps a single handler and
+replaces it on every bind: when the browser handles the second bind
+before the GetDebugInfo() call on the first pipe (UI thread busy), the
+first handler is destroyed, its pipe is closed and the call is rejected
+with an empty Error ("Uncaught (in promise) Error" in bindings.js). The
+page then stays blank. It happens with eyeo alone too, and more often
+when the adblock-rust engine decides because the UI thread is busier.
+
+Use one remote for the whole page.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../content/resources/adblock_internals/adblock_internals.ts | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/components/adblock/content/resources/adblock_internals/adblock_internals.ts b/components/adblock/content/resources/adblock_internals/adblock_internals.ts
+--- a/components/adblock/content/resources/adblock_internals/adblock_internals.ts
++++ b/components/adblock/content/resources/adblock_internals/adblock_internals.ts
+@@ -16,8 +16,14 @@
+ import {getRequiredElement} from 'chrome://resources/js/util.js';
+ import {AdblockInternalsPageHandler} from './adblock_internals.mojom-webui.js';
+ 
++// kr0m1t3: one remote for the whole page. Each getRemote() binds a new pipe,
++// and AdblockInternalsUI::BindInterface() replaces its only handler: the
++// previous pipe is closed and its pending calls are rejected with an empty
++// Error, which left the page blank.
++const pageHandler = AdblockInternalsPageHandler.getRemote();
++
+ async function debugInfo(): Promise<string> {
+-  const info = await AdblockInternalsPageHandler.getRemote().getDebugInfo();
++  const info = await pageHandler.getDebugInfo();
+   return info.debugInfo;
+ }
+ 
+@@ -26,7 +32,7 @@ async function refresh() {
+ }
+ 
+ async function toggleTestpagesFLSubscription() {
+-  const info = await AdblockInternalsPageHandler.getRemote().toggleTestpagesFLSubscription();
++  const info = await pageHandler.toggleTestpagesFLSubscription();
+   if (info.isSubscribed) {
+     getRequiredElement('toggle-tp-fl-button').innerText = "Unsubscribe";
+   } else {
+@@ -36,7 +42,7 @@ async function toggleTestpagesFLSubscription() {
+ }
+ 
+ async function initializeTestpagesFLSubscriptionButtonText() {
+-  const info = await AdblockInternalsPageHandler.getRemote().isSubscribedToTestpagesFL();
++  const info = await pageHandler.isSubscribedToTestpagesFL();
+   if (info.isSubscribed) {
+     getRequiredElement('toggle-tp-fl-button').innerText = "Unsubscribe";
+   } else {
+--

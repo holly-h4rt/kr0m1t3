@@ -252,7 +252,7 @@ diff --git a/net/base/features.cc b/net/base/features.cc
  BASE_FEATURE(kWebTransportFineGrainedThrottling,
               base::FEATURE_DISABLED_BY_DEFAULT);
  
-+// Kromite: restored (removed upstream in M159).
++// kr0m1t3: restored (removed upstream in M159).
 +// When enabled, partitioned storage will be allowed even if third-party cookies
 +// are disabled by default. Partitioned storage will not be allowed if
 +// third-party cookies are disabled due to a specific rule.
@@ -269,7 +269,7 @@ diff --git a/net/base/features.h b/net/base/features.h
  // Enables a smarter throttling strategy based in the server's IP.
  NET_EXPORT BASE_DECLARE_FEATURE(kWebTransportFineGrainedThrottling);
  
-+// Kromite: restored (removed upstream in M159).
++// kr0m1t3: restored (removed upstream in M159).
 +NET_EXPORT BASE_DECLARE_FEATURE(kThirdPartyPartitionedStorageAllowedByDefault);
 +
  // Enables a more efficient implementation of SpdyHeadersToHttpResponse().

@@ -1,5 +1,5 @@
 [Adblock Plus 2.0]
-! Title: Kromite experimental filters
+! Title: kr0m1t3 experimental filters
 ! Expires: 2 days
 ! Version: 20261211
 ! *** abp-filters-anti-cv:distribution/abp-filters-partners.txt ***

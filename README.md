@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="docs/images/kromite_icon.png" width="128" alt="Kromite logo" title="Kromite - take back your browser!" />
+<img src="docs/images/kr0m1t3_icon.png" width="128" alt="kr0m1t3 logo" title="kr0m1t3 - take back your browser!" />
 
-# kr0m1t3 (a kromite fork(a cromite fork(a Bromite fork)) - Take back your browser
+# kr0m1t3 (a Cromite fork, itself a Bromite fork) - Take back your browser
 
 A privacy-focused [Chromium](https://www.chromium.org/Home) browser with built-in ad blocking,<br>
 based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [Bromite](https://github.com/bromite/bromite) by csagan5.
 
-Kromite is built and supported on **Android arm64** only. There are no Linux, Windows, Android arm32 or Android x64 builds.
+kr0m1t3 is built and supported on **Android arm64** only. There are no Linux, Windows, Android arm32 or Android x64 builds.
 
-<a href="https://github.com/askanen/kromite/releases/latest"><img src="https://img.shields.io/github/v/release/askanen/kromite?label=release&color=e6b012" alt="current Kromite release" /></a>
+<a href="https://github.com/holly-h4rt/kr0m1t3/releases/latest"><img src="https://img.shields.io/github/v/release/holly-h4rt/kr0m1t3?label=release&color=e6b012" alt="current kr0m1t3 release" /></a>
 <img src="https://img.shields.io/badge/Chromium-159.0.8154.59-4285f4" alt="Chromium version" />
 <a href="https://github.com/uazo/cromite"><img src="https://img.shields.io/badge/based%20on-Cromite-5e9a42" alt="based on Cromite" /></a>
 <a href="./LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="license" /></a>
@@ -24,21 +24,21 @@ Kromite is built and supported on **Android arm64** only. There are no Linux, Wi
 Please note that this project is not free of bugs and that changing the behaviour of a browser can be risky and not
 without problems.
 
-## Kromite and Cromite (who edited it? it was ed. ed edited it)
+## kr0m1t3 and Cromite (who edited it? it was ed. ed edited it)
 
-kr0m1t3 is a **separate application**, not an update of kromite: you can keep kromite and install kr0m1t3 next to it.
-The two browsers never share a profile, and kr0m1t3 does not import anything from kromite orvCromite or Chromium.
+kr0m1t3 is a **separate application**, not an update of Cromite: you can keep Cromite and install kr0m1t3 next to it.
+The two browsers never share a profile, and kr0m1t3 does not import anything from Cromite or Chromium.
 
-| | Cromite | Kromite |
+| | Cromite | kr0m1t3 |
 |---|---|---|
 | Chromium base | 153 | 159.0.8154.59 |
-| Android package | `org.cromite.cromite` | `org.askanen.kromite` |
-| Updates, filters and help | `uazo/cromite` | `askanen/kromite` |
+| Android package | `org.cromite.cromite` | `org.hollyh4rt.kr0m1t3` |
+| Updates, filters and help | `uazo/cromite` | `holly-h4rt/kr0m1t3` |
 | Default search engine | Google | DuckDuckGo |
 | Google and Bing in the search engines | Yes, plus Google in English and the @gemini and @aimode shortcuts | No |
 
-Kromite keeps all of Cromite's patches, except the tab switcher list mode, whose code was removed from Chromium. On top
-of them, Kromite adds a few patches of its own, each one in a separate file (`build/patches/Kromite-*.patch`):
+kr0m1t3 keeps all of Cromite's patches, except the tab switcher list mode, whose code was removed from Chromium. On top
+of them, kr0m1t3 adds a few patches of its own, each one in a separate file (`build/patches/kr0m1t3-*.patch`):
 
 - **New web features of Chromium 154 to 159 disabled by default**, each with a flag to turn it back on: HTML in canvas,
   the web install API, WebRTC diagnostic logging and digital credentials creation.
@@ -89,10 +89,10 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 - **ClearURLs:** tracking parameters are removed from links before they are opened, with the ClearURLs rules built
   in. On by default, in `chrome://settings/privacy-control`.
 - **LocalCDN:** common web libraries (96 of them: jQuery, Bootstrap, Font Awesome, Google Fonts…) are served from
-  copies built into Kromite, so public CDNs do not see the pages you visit; a request still goes to the CDN when the
+  copies built into kr0m1t3, so public CDNs do not see the pages you visit; a request still goes to the CDN when the
   copy does not match the integrity a page asks for. On by default, in `chrome://settings/privacy`.
 - **Secure DNS fallback:** the default secure DNS is a list, Quad9 (unfiltered), Digitale Gesellschaft, Control D
-  (unfiltered) and AdGuard (unfiltered). When a provider refuses a request, as Quad9 does from France, Kromite asks the
+  (unfiltered) and AdGuard (unfiltered). When a provider refuses a request, as Quad9 does from France, kr0m1t3 asks the
   next one and tries the refused provider again later. No startup probes are sent to every provider.
 - **Branding:** name, yellow logo and application identifiers.
 
@@ -107,16 +107,16 @@ of them, Kromite adds a few patches of its own, each one in a separate file (`bu
 
 ## Releases
 
-All built versions are published as [releases](https://github.com/askanen/kromite/releases).
+All built versions are published as [releases](https://github.com/holly-h4rt/kr0m1t3/releases).
 
 Only Android arm64 is built and published:
 
-- [arm64_ChromePublic.apk](https://github.com/askanen/kromite/releases/latest/download/arm64_ChromePublic.apk): the browser APK;
+- [arm64_ChromePublic.apk](https://github.com/holly-h4rt/kr0m1t3/releases/latest/download/arm64_ChromePublic.apk): the browser APK;
 - `arm64_ChromePublic.apk.mapping`: the proguard file for Java stack trace deobfuscation.
 
 The fonts component used by the font fingerprinting protection on Android (`fonts_component.zip`, the same file as
 Cromite's, signed by uazo) and the ad block filter lists are served from
-[askanen.github.io/kromite](https://askanen.github.io/kromite/components/query4_0.json), not attached to releases.
+[holly-h4rt.github.io/kr0m1t3](https://holly-h4rt.github.io/kr0m1t3/components/query4_0.json), not attached to releases.
 
 ### F-Droid
 
@@ -132,8 +132,8 @@ You will not be asked whether you want to turn it on during the first start-upor
 
 kr0m1t3 would not exist without:
 
-- **[uazo](https://github.com/uazo)** and **[Cromite](https://github.com/uazo/cromite)**, on which Kromite is entirely
-  based: most of Kromite's patches come from Cromite;
+- **[uazo](https://github.com/uazo)** and **[Cromite](https://github.com/uazo/cromite)**, on which kr0m1t3 is entirely
+  based: most of kr0m1t3's patches come from Cromite;
 - **[csagan5](https://github.com/csagan5)** and **[Bromite](https://github.com/bromite/bromite)**, the original project
   and its research work, and the projects Bromite took patches from:
   - [Iridium project](https://github.com/iridium-browser)
@@ -143,16 +143,16 @@ kr0m1t3 would not exist without:
   - [Inox patchset](https://github.com/gcarq/inox-patchset) (via ungoogled-chromium)
   - [Brave Browser](https://github.com/brave/brave-core)
 - [celenity](https://github.com/celenityy), whose [Better Cromite](https://github.com/celenityy/better-cromite) guide
-  gives Kromite its stricter defaults;
+  gives kr0m1t3 its stricter defaults;
 - [Vanadium](https://github.com/GrapheneOS/Vanadium), the GrapheneOS browser, for its hardened defaults and the
   reduced language list;
 - the [Chromium project](https://www.chromium.org/Home) and its developers;
-- [austinhuang0131](https://github.com/austinhuang0131) for the original SVG icon, recolored for Kromite.
+- [austinhuang0131](https://github.com/austinhuang0131) for the original SVG icon, recolored for kr0m1t3.
 
 
 ## License
 
-Kromite is published under the [GNU GPL v3](./LICENSE).
+kr0m1t3 is published under the [GNU GPL v3](./LICENSE).
 The patches published as part of the Bromite project are released under the GNU GPL v3 only.
-Cromite and Kromite specific patches are under the GNU GPL-2.0-or-later licence.
+Cromite and kr0m1t3 specific patches are under the GNU GPL-2.0-or-later licence.
 Each individual patch contains specific information on the licence used.

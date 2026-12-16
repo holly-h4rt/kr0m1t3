@@ -1,6 +1,6 @@
 # Notes for Cromite
 
-Kromite is a fork of [Cromite](https://github.com/uazo/cromite) by uazo, itself the successor of Bromite.
+kr0m1t3 is a fork of [Cromite](https://github.com/uazo/cromite) by uazo, itself the successor of Bromite.
 This page lists what we found while rebasing the Cromite patches from Chromium 153.0.8010.37 to
 159.0.8154.59, in case it is useful upstream. All the patches mentioned here use the same license as
 Cromite's (GPL-2.0-or-later) and can be reused or merged freely.
@@ -17,7 +17,7 @@ Cromite's (GPL-2.0-or-later) and can be reused or merged freely.
     exceptions are not cleared when history is cleared;
   - the bounce tracking mitigation purge adds this flag (`content/browser/btm/btm_service_impl.cc`), so it
     also requests a history deletion for the sites it purges. The exact runtime scope is not confirmed yet.
-- **Fix:** `Kromite-Fix-SKIP_SSL_HOST_STATE-data-type-bit.patch` moves the flag to `DataType{1} << 63`,
+- **Fix:** `kr0m1t3-Fix-SKIP_SSL_HOST_STATE-data-type-bit.patch` moves the flag to `DataType{1} << 63`,
   outside the content bits (0 to 27) and the chrome bits (28 to 46). Its three users refer to it by name.
 
 ### Text metrics that do not get the `measureText()` noise
@@ -25,7 +25,7 @@ Cromite's (GPL-2.0-or-later) and can be reused or merged freely.
 - `canvas.shapeText()` and the extended methods of `TextMetrics` (ExtendedTextMetrics, available through
   an origin trial) return glyph metrics without the noise that `Multiple-fingerprinting-mitigations.patch`
   applies to `measureText()`.
-- **Fix:** `Kromite-Add-noise-to-shapeText.patch` applies the same per-document noise factor, behind the
+- **Fix:** `kr0m1t3-Add-noise-to-shapeText.patch` applies the same per-document noise factor, behind the
   same runtime feature and flag. The values used for drawing are not scaled.
 - **Not fixed yet:** in an `OffscreenCanvas` inside a worker, neither `measureText()` nor `shapeText()` is
   noised, because there is no document and so no noise factor.
@@ -37,7 +37,7 @@ Cromite's (GPL-2.0-or-later) and can be reused or merged freely.
 - **Cause:** the condition `if (initiator_document)` is replaced with `if ((true))`, but the block still calls
   `initiator_document->GetProcess()`. When such a URL comes from the operating system (command line or
   another application), there is no initiator document, so the browser process dereferences a null pointer.
-- **Fix:** `Kromite-Fix-crash-on-direct-launch-schemes.patch` keeps rejecting the navigation, and only
+- **Fix:** `kr0m1t3-Fix-crash-on-direct-launch-schemes.patch` keeps rejecting the navigation, and only
   reports the bad message when there is an initiator document.
 
 ## Porting notes for Chromium 159
@@ -53,22 +53,22 @@ Cromite's (GPL-2.0-or-later) and can be reused or merged freely.
   `kExperimentsForAgsa`, `kFledge`, `kPreloadingHeuristicsMLModel`, `kShowRelatedWebsiteSetsPermissionGrants`,
   `kMediaDeviceIdPartitioning` (per-origin salt is now always on).
 - `TabHelpers::AttachTabHelpers` is gone: the eyeo element hiding observer is registered in the two
-  `TabFeatures`, and `Kromite-Adblock-element-hiding-on-non-tab-contents.patch` restores the 153 coverage
+  `TabFeatures`, and `kr0m1t3-Adblock-element-hiding-on-non-tab-contents.patch` restores the 153 coverage
   (thin webview, prerender in a new tab, NoStatePrefetch).
 - New Google integrations on Android, neutralized in the spirit of `Remove-binary-blob-integrations.patch`:
-  `Kromite-Remove-Firebase-Cloud-Messaging.patch`, `Kromite-Remove-Play-In-App-Updates.patch`,
-  `Kromite-Remove-GMS-from-WebAuthn.patch`, `Kromite-Remove-ML-Kit.patch`.
+  `kr0m1t3-Remove-Firebase-Cloud-Messaging.patch`, `kr0m1t3-Remove-Play-In-App-Updates.patch`,
+  `kr0m1t3-Remove-GMS-from-WebAuthn.patch`, `kr0m1t3-Remove-ML-Kit.patch`.
 - Upstream "Universal Opt-Out" (its own GPC mechanism, with a local history of countries) is disabled by
-  `Kromite-Disable-Universal-Opt-Out.patch`; Cromite's GPC does not depend on it.
+  `kr0m1t3-Disable-Universal-Opt-Out.patch`; Cromite's GPC does not depend on it.
 - `Use-list-mode-for-tab-switcher.patch` was dropped: the list mode infrastructure was removed upstream.
 - New web platform surfaces that Chromium 159 ships as `stable` are turned off again, each with a flag to turn
-  them back on: `Kromite-Disable-HTML-in-canvas.patch`, `Kromite-Disable-web-install-API.patch`,
-  `Kromite-Disable-WebRTC-diagnostic-logging.patch`, `Kromite-Disable-digital-credentials-creation.patch`.
+  them back on: `kr0m1t3-Disable-HTML-in-canvas.patch`, `kr0m1t3-Disable-web-install-API.patch`,
+  `kr0m1t3-Disable-WebRTC-diagnostic-logging.patch`, `kr0m1t3-Disable-digital-credentials-creation.patch`.
   Note: overriding the `base::Feature` to disabled is not enough for a runtime feature whose status is
   `stable` in `runtime_enabled_features.json5`; the Blink flag only follows the `base::Feature` when it is
   enabled or overridden, so the json5 status has to go back to its 153 value.
 - `kThrottleOffscreenCanvasTo60Hz` (new in 159, disabled upstream) is enabled by
-  `Kromite-Throttle-offscreen-canvas-to-60Hz.patch`, in line with `Set-the-screen-frame-rate-to-60-Hz.patch`.
+  `kr0m1t3-Throttle-offscreen-canvas-to-60Hz.patch`, in line with `Set-the-screen-frame-rate-to-60-Hz.patch`.
 - `crypto/signature_verifier.h` was removed upstream. In `eyeo-133.0.6943.49-base.patch`, the sitekey check
   now uses `crypto::keypair::PublicKey::FromSubjectPublicKeyInfo()` and `crypto::sign::Verify()`. `Verify()`
   CHECKs that the key type matches the signature kind and the sitekey comes from the network, so a non-RSA key

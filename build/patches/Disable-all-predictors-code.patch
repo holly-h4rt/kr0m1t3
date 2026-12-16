@@ -2265,7 +2265,7 @@ diff --git a/components/optimization_guide/core/optimization_guide_features.cc b
  BASE_FEATURE(kOptimizationGuideModelExecution,
               base::FEATURE_ENABLED_BY_DEFAULT);
  
-+// Kromite: restored (removed upstream in M159), so that on-device model
++// kr0m1t3: restored (removed upstream in M159), so that on-device model
 +// execution stays disabled as in Cromite.
 +BASE_FEATURE(kOptimizationGuideOnDeviceModel, base::FEATURE_ENABLED_BY_DEFAULT);
 +

@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Question
-    url: https://github.com/askanen/kromite/discussions/categories/q-a
-    about: Ask how to do something in Kromite. Bug reports only in issues.
+    url: https://github.com/holly-h4rt/kr0m1t3/discussions/categories/q-a
+    about: Ask how to do something in kr0m1t3. Bug reports only in issues.
   - name: Feature idea
-    url: https://github.com/askanen/kromite/discussions/categories/ideas
+    url: https://github.com/holly-h4rt/kr0m1t3/discussions/categories/ideas
     about: Discuss an idea before it becomes a patch proposal.
   - name: Translations
-    url: https://github.com/askanen/kromite/discussions/categories/translations
-    about: Help translate Kromite.
+    url: https://github.com/holly-h4rt/kr0m1t3/discussions/categories/translations
+    about: Help translate kr0m1t3.

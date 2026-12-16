@@ -1,0 +1,993 @@
+From: askanen <hello@askanen.ch>
+Date: Sat, 12 Dec 2026 15:10:13 +0000
+Subject: Adblock rust main engine
+
+Make adblock-rust the main engine of the ad blocker: the default of the
+"Blocking engine" setting (pref kr0m1t3.adblock_engine) becomes
+"adblock-rust decides" (2), with eyeo as the fallback. The setting can
+still be set to "Comparison (eyeo decides)" or "eyeo only" on desktop and
+Android, and the kr0m1t3-adblock-rust flag still overrides it; "Enabled"
+on the flag now means "adblock-rust decides".
+
+eyeo takes over whenever adblock-rust cannot answer: lists not loaded yet
+(startup, raw copies missing), utility crashed or being restarted, three
+failures in ten minutes, reply refused, and now also a slow utility: a
+request that adblock-rust has not answered within 250 ms is decided by
+eyeo, without waiting for the 2 s after which a hung utility is stopped.
+A late reply is not used. eyeo keeps element hiding, snippets, $popup,
+$rewrite, sitekeys and response filters.
+
+An impossible reply (candidate out of range, $important on a verdict that
+does not block) now stops the utility, as documented, instead of only
+counting a failure: the next engine runs in a new process.
+
+The raw copy of a list that eyeo is still converting is no longer deleted
+by a build that cleans the copies directory meanwhile. When eyeo
+downloaded several lists at once (first run, update of all the lists, raw
+copies missing), the copies still in flight were lost: adblock-rust kept
+an older copy of those lists, or stayed unavailable (eyeo deciding) for
+the rest of the session.
+
+The watchdog stops the utility only when it makes no progress: no reply
+for 2 s while queries wait, instead of a query older than 2 s. A page that
+filled the queue with costly queries made the utility slow, not hung, and
+three such stops in ten minutes turned adblock-rust off for the session;
+eyeo now decides the late queries and the utility keeps running.
+
+The watchdog no longer stops the utility because the browser thread itself
+was stalled (swap, disk, a long task): a watchdog run that comes more than
+250 ms after the previous one decides nothing, so that replies already
+waiting are read first. Never twice in a row: a hung utility is still
+stopped, and eyeo still decides, on a thread that stays busy.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/app/kr0m1t3_adblock_rust_strings.grdp  |   6 +-
+ .../settings/AdblockEngineSettings.java       |   6 +-
+ .../kr0m1t3-Adblock-rust.grdp                 |   6 +-
+ components/adblock/core/features.cc           |   9 +-
+ components/adblock/core/features.h            |   4 +-
+ .../browser/adblock_rust_engine_host.cc       | 159 +++++++++----
+ .../browser/adblock_rust_engine_host.h        |  45 +++-
+ .../raw_list_copying_conversion_executors.cc  |   9 +-
+ .../rust_engine/browser/raw_list_store.cc     |   9 +
+ .../rust_engine/browser/raw_list_store.h      |  12 +-
+ .../adblock/rust_engine/common/pref_names.h   |   8 +-
+ .../test/adblock_rust_engine_host_unittest.cc | 222 +++++++++++++++++-
+ .../test/raw_list_store_unittest.cc           |  45 ++++
+ .../about_flags_cc/kr0m1t3-Adblock-rust.inc   |   9 +-
+ 14 files changed, 469 insertions(+), 80 deletions(-)
+
+diff --git a/chrome/app/kr0m1t3_adblock_rust_strings.grdp b/chrome/app/kr0m1t3_adblock_rust_strings.grdp
+--- a/chrome/app/kr0m1t3_adblock_rust_strings.grdp
++++ b/chrome/app/kr0m1t3_adblock_rust_strings.grdp
+@@ -10,15 +10,15 @@
+     Blocking engine
+   </message>
+   <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_SUB_LABEL" desc="Sub-label of the drop-down menu that chooses the blocking engine of the ad blocker. It explains the three choices. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
+-    eyeo is the engine of Adblock Plus. adblock-rust is a second engine, from Brave, that runs in a separate process. Comparison: adblock-rust also checks each request, eyeo decides, and the differences are logged. adblock-rust decides: eyeo only takes over when adblock-rust cannot answer. Changes apply at once.
++    adblock-rust decides (default): adblock-rust, the engine of Brave, blocks the requests in a separate, sandboxed process, and eyeo, the engine of Adblock Plus, takes over whenever adblock-rust cannot answer. eyeo still hides page elements and runs snippets. Comparison: adblock-rust also checks each request, eyeo decides, and the differences are logged. Changes apply at once.
+   </message>
+   <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_EYEO" desc="First choice of the blocking engine drop-down menu: only the eyeo engine blocks requests. eyeo is the name of an ad blocking engine and must not be translated.">
+     eyeo only
+   </message>
+-  <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_COMPARISON" desc="Second choice of the blocking engine drop-down menu, the default: adblock-rust also checks each request but eyeo decides, and the differences are logged. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
++  <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_COMPARISON" desc="Second choice of the blocking engine drop-down menu: adblock-rust also checks each request but eyeo decides, and the differences are logged. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
+     Comparison (eyeo decides)
+   </message>
+-  <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_ADBLOCK_RUST" desc="Third choice of the blocking engine drop-down menu: the adblock-rust engine blocks requests, and the eyeo engine is the fallback. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
++  <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_ADBLOCK_RUST" desc="Third choice of the blocking engine drop-down menu, the default: the adblock-rust engine blocks requests, and the eyeo engine is the fallback. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
+     adblock-rust decides
+   </message>
+   <message name="IDS_SETTINGS_KR0M1T3_ADBLOCK_ENGINE_FORCED_NOTICE" desc="Notice shown below the blocking engine drop-down menu of the ad blocker settings, when the engine is forced by a flag, so the menu has no effect. kr0m1t3-adblock-rust is the name of a flag in chrome://flags and must not be translated.">
+diff --git a/chrome/browser/adblock/android/java/src/org/chromium/chrome/browser/adblock/settings/AdblockEngineSettings.java b/chrome/browser/adblock/android/java/src/org/chromium/chrome/browser/adblock/settings/AdblockEngineSettings.java
+--- a/chrome/browser/adblock/android/java/src/org/chromium/chrome/browser/adblock/settings/AdblockEngineSettings.java
++++ b/chrome/browser/adblock/android/java/src/org/chromium/chrome/browser/adblock/settings/AdblockEngineSettings.java
+@@ -95,8 +95,10 @@ final class AdblockEngineSettings {
+         mEngineList.setEnabled(enabled);
+     }
+ 
+-    /** An unknown value is the default, comparison, like the native side. */
++    /** An unknown value is the default, adblock-rust decides, like the native side. */
+     private static int normalize(int engine) {
+-        return engine >= ENGINE_EYEO && engine <= ENGINE_ADBLOCK_RUST ? engine : ENGINE_COMPARISON;
++        return engine >= ENGINE_EYEO && engine <= ENGINE_ADBLOCK_RUST
++                ? engine
++                : ENGINE_ADBLOCK_RUST;
+     }
+ }
+diff --git a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/kr0m1t3-Adblock-rust.grdp b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/kr0m1t3-Adblock-rust.grdp
+--- a/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/kr0m1t3-Adblock-rust.grdp
++++ b/chrome/browser/ui/android/strings/cromite_android_chrome_strings_grd/kr0m1t3-Adblock-rust.grdp
+@@ -11,13 +11,13 @@
+       <message name="IDS_ADBLOCK_ENGINE_EYEO" desc="First option of the blocking engine list: only the eyeo engine blocks requests. Shown in a dialog, and as the summary of the list when selected. eyeo is the name of an ad blocking engine and must not be translated.">
+         eyeo only
+       </message>
+-      <message name="IDS_ADBLOCK_ENGINE_COMPARISON" desc="Second option of the blocking engine list, the default: the adblock-rust engine also checks each request but eyeo decides, and the differences are logged. Shown in a dialog, and as the summary of the list when selected. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
++      <message name="IDS_ADBLOCK_ENGINE_COMPARISON" desc="Second option of the blocking engine list: the adblock-rust engine also checks each request but eyeo decides, and the differences are logged. Shown in a dialog, and as the summary of the list when selected. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
+         Comparison (eyeo decides)
+       </message>
+-      <message name="IDS_ADBLOCK_ENGINE_ADBLOCK_RUST" desc="Third option of the blocking engine list: the adblock-rust engine blocks requests, and the eyeo engine is the fallback. Shown in a dialog, and as the summary of the list when selected. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
++      <message name="IDS_ADBLOCK_ENGINE_ADBLOCK_RUST" desc="Third option of the blocking engine list, the default: the adblock-rust engine blocks requests, and the eyeo engine is the fallback. Shown in a dialog, and as the summary of the list when selected. eyeo and adblock-rust are names of ad blocking engines and must not be translated.">
+         adblock-rust decides
+       </message>
+       <message name="IDS_ADBLOCK_ENGINE_NOTE" desc="Text below the blocking engine list of the ad blocker settings. It explains the options and says that a flag overrides the setting. eyeo and adblock-rust are names of ad blocking engines and must not be translated. kr0m1t3-adblock-rust is the name of a flag and must not be translated.">
+-        eyeo is the engine of Adblock Plus. adblock-rust is a second engine, from Brave, that runs in a separate process. Comparison: adblock-rust also checks each request, eyeo decides, and the differences are logged. adblock-rust decides: eyeo only takes over when adblock-rust cannot answer. Changes apply at once. The kr0m1t3-adblock-rust flag in chrome://flags overrides this setting.
++        adblock-rust decides (default): adblock-rust, the engine of Brave, blocks the requests in a separate, sandboxed process, and eyeo, the engine of Adblock Plus, takes over whenever adblock-rust cannot answer. eyeo still hides page elements and runs snippets. Comparison: adblock-rust also checks each request, eyeo decides, and the differences are logged. Changes apply at once. The kr0m1t3-adblock-rust flag in chrome://flags overrides this setting.
+       </message>
+ </grit-part>
+diff --git a/components/adblock/core/features.cc b/components/adblock/core/features.cc
+--- a/components/adblock/core/features.cc
++++ b/components/adblock/core/features.cc
+@@ -40,7 +40,7 @@ BASE_FEATURE_PARAM(std::string,
+                    kKr0m1t3AdblockRustMode,
+                    &kKr0m1t3AdblockRust,
+                    "mode",
+-                   kKr0m1t3AdblockRustModeShadow);
++                   kKr0m1t3AdblockRustModeActive);
+ 
+ bool IsAdblockEngineForcedByFlag() {
+   return base::FeatureList::GetInstance() &&
+@@ -53,9 +53,10 @@ AdblockEngineMode ResolveAdblockEngineMode(int pref_value) {
+     if (!base::FeatureList::IsEnabled(kKr0m1t3AdblockRust)) {
+       return AdblockEngineMode::kEyeo;
+     }
+-    return kKr0m1t3AdblockRustMode.Get() == kKr0m1t3AdblockRustModeActive
+-               ? AdblockEngineMode::kActive
+-               : AdblockEngineMode::kShadow;
++    // An unknown value of the parameter gives the default, like the pref.
++    return kKr0m1t3AdblockRustMode.Get() == kKr0m1t3AdblockRustModeShadow
++               ? AdblockEngineMode::kShadow
++               : AdblockEngineMode::kActive;
+   }
+   switch (pref_value) {
+     case static_cast<int>(AdblockEngineMode::kEyeo):
+diff --git a/components/adblock/core/features.h b/components/adblock/core/features.h
+--- a/components/adblock/core/features.h
++++ b/components/adblock/core/features.h
+@@ -36,7 +36,7 @@ BASE_DECLARE_FEATURE(kAdblockPlusFeature);
+ // the kr0m1t3-adblock-rust flag is left on "Default", the setting
+ // prefs::kKr0m1t3AdblockEngine decides; when the flag is set, it wins.
+ BASE_DECLARE_FEATURE(kKr0m1t3AdblockRust);
+-// "mode" parameter of the flag: "shadow" (default) or "active".
++// "mode" parameter of the flag: "active" (default) or "shadow".
+ BASE_DECLARE_FEATURE_PARAM(std::string, kKr0m1t3AdblockRustMode);
+ inline constexpr char kKr0m1t3AdblockRustModeShadow[] = "shadow";
+ inline constexpr char kKr0m1t3AdblockRustModeActive[] = "active";
+@@ -53,7 +53,7 @@ enum class AdblockEngineMode : int {
+   kActive = 2,
+ };
+ inline constexpr AdblockEngineMode kDefaultAdblockEngineMode =
+-    AdblockEngineMode::kShadow;
++    AdblockEngineMode::kActive;
+ 
+ // True when the kr0m1t3-adblock-rust flag (or --enable-features /
+ // --disable-features) forces the engine, so the setting has no effect.
+diff --git a/components/adblock/rust_engine/browser/adblock_rust_engine_host.cc b/components/adblock/rust_engine/browser/adblock_rust_engine_host.cc
+--- a/components/adblock/rust_engine/browser/adblock_rust_engine_host.cc
++++ b/components/adblock/rust_engine/browser/adblock_rust_engine_host.cc
+@@ -8,7 +8,6 @@
+ #include <utility>
+ 
+ #include "base/check.h"
+-#include "base/functional/callback_helpers.h"
+ #include "base/logging.h"
+ #include "base/strings/string_util.h"
+ #include "components/adblock/core/common/adblock_constants.h"
+@@ -36,20 +35,17 @@ bool IsConsistent(const mojom::MatchResult& result, size_t candidates_sent) {
+   return true;
+ }
+ 
+-void RunMatchReply(base::WeakPtr<AdblockRustEngineHost> host,
+-                   base::OnceCallback<void(mojom::MatchResultPtr)> on_reply,
+-                   AdblockRustEngineHost::MatchCallback fallback,
+-                   mojom::MatchResultPtr result) {
+-  // The host may be gone (profile shutdown): the caller still gets an answer.
+-  if (!host) {
+-    std::move(fallback).Run(std::nullopt);
+-    return;
+-  }
+-  std::move(on_reply).Run(std::move(result));
+-}
+-
+ }  // namespace
+ 
++AdblockRustEngineHost::PendingMatch::PendingMatch(uint64_t id,
++                                                  base::TimeTicks sent,
++                                                  MatchCallback callback)
++    : id(id), sent(sent), callback(std::move(callback)) {}
++AdblockRustEngineHost::PendingMatch::PendingMatch(PendingMatch&&) = default;
++AdblockRustEngineHost::PendingMatch&
++AdblockRustEngineHost::PendingMatch::operator=(PendingMatch&&) = default;
++AdblockRustEngineHost::PendingMatch::~PendingMatch() = default;
++
+ AdblockRustEngineHost::AdblockRustEngineHost(
+     adblock::SubscriptionService* subscription_service,
+     PrefService* prefs,
+@@ -83,7 +79,10 @@ AdblockRustEngineHost::AdblockRustEngineHost(
+   VLOG(1) << "[adblock-rust] Engine mode " << static_cast<int>(mode_);
+ }
+ 
+-AdblockRustEngineHost::~AdblockRustEngineHost() = default;
++AdblockRustEngineHost::~AdblockRustEngineHost() {
++  // Normally done by Shutdown(); the callers always get an answer.
++  AnswerPendingMatches();
++}
+ 
+ void AdblockRustEngineHost::Shutdown() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+@@ -121,47 +120,69 @@ void AdblockRustEngineHost::Match(mojom::MatchQueryPtr query,
+   }
+   const uint64_t id = next_match_id_++;
+   const size_t candidates_sent = query->candidates.size();
+-  pending_matches_.push_back(PendingMatch{id, base::TimeTicks::Now()});
++  if (pending_matches_.empty()) {
++    last_progress_ = base::TimeTicks::Now();
++  }
++  // The callback stays with the host: it runs once, with the reply, or with
++  // std::nullopt when the reply is late (CheckPendingMatches), when the engine
++  // stops (StopEngine) or when the host goes away (destructor).
++  pending_matches_.emplace_back(id, base::TimeTicks::Now(),
++                                std::move(callback));
+   if (!watchdog_timer_.IsRunning()) {
++    last_watchdog_run_ = base::TimeTicks::Now();
++    watchdog_skipped_ = false;
+     watchdog_timer_.Start(FROM_HERE, kWatchdogPeriod, this,
+                           &AdblockRustEngineHost::CheckPendingMatches);
+   }
+   ++stats_.matches_sent;
+ 
+-  // The callback is split in two: the reply handler (needs the host) and a
+-  // fallback used if the host is gone. Both share `callback` through
+-  // SplitOnceCallback so it runs exactly once.
+-  auto [for_reply, for_fallback] = base::SplitOnceCallback(std::move(callback));
+-  auto on_reply = base::BindOnce(&AdblockRustEngineHost::OnMatchReply,
+-                                 weak_ptr_factory_.GetWeakPtr(), id,
+-                                 candidates_sent, ready_generation_,
+-                                 std::move(for_reply));
+-  remote_->Match(
+-      std::move(query),
+-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+-          base::BindOnce(&RunMatchReply, weak_ptr_factory_.GetWeakPtr(),
+-                         std::move(on_reply), std::move(for_fallback)),
+-          nullptr));
++  remote_->Match(std::move(query),
++                 mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++                     base::BindOnce(&AdblockRustEngineHost::OnMatchReply,
++                                    weak_ptr_factory_.GetWeakPtr(), id,
++                                    candidates_sent, ready_generation_),
++                     nullptr));
+ }
+ 
+ void AdblockRustEngineHost::OnMatchReply(uint64_t id,
+                                          size_t candidates_sent,
+                                          uint64_t generation_sent,
+-                                         MatchCallback callback,
+                                          mojom::MatchResultPtr result) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  if (result) {
++    // Any reply, even late, shows that the utility is working.
++    last_progress_ = base::TimeTicks::Now();
++  }
+   auto it = std::find_if(
+       pending_matches_.begin(), pending_matches_.end(),
+       [id](const PendingMatch& pending) { return pending.id == id; });
+-  if (it != pending_matches_.end()) {
+-    if (result) {
+-      RecordLatency(base::TimeTicks::Now() - it->sent);
+-    }
+-    pending_matches_.erase(it);
++  if (it == pending_matches_.end()) {
++    // The engine was stopped meanwhile: the query was already answered.
++    return;
++  }
++  if (result) {
++    RecordLatency(base::TimeTicks::Now() - it->sent);
+   }
++  MatchCallback callback = std::move(it->callback);
++  pending_matches_.erase(it);
+   if (pending_matches_.empty()) {
+     watchdog_timer_.Stop();
+   }
++  if (!callback) {
++    // eyeo already decided (kMatchFallbackDelay). An impossible reply still
++    // stops the process below; a sound one is not used.
++    if (!result) {
++      return;
++    }
++    ++stats_.late_replies;
++    if (!IsConsistent(*result, candidates_sent)) {
++      ++stats_.replies_refused;
++      LOG(WARNING) << "[adblock-rust] Inconsistent late reply: engine stopped";
++      StopEngine();
++      OnEngineFailure("inconsistent reply");
++    }
++    return;
++  }
+   if (!result) {
+     // Process gone or link closed before the answer.
+     ++stats_.matches_unavailable;
+@@ -175,6 +196,8 @@ void AdblockRustEngineHost::OnMatchReply(uint64_t id,
+     LOG(WARNING) << "[adblock-rust] Inconsistent reply (candidate "
+                  << result->candidate_index << "): engine stopped";
+     std::move(callback).Run(std::nullopt);
++    // Not only counted: the next build must run in a new process.
++    StopEngine();
+     OnEngineFailure("inconsistent reply");
+     return;
+   }
+@@ -210,7 +233,8 @@ void AdblockRustEngineHost::RecordLatency(base::TimeDelta latency) {
+           << " us, p95 "
+           << latencies_[latencies_.size() * 95 / 100].InMicroseconds()
+           << " us, max " << latencies_.back().InMicroseconds()
+-          << " us; comparison with eyeo: same " << stats_.shadow_same
++          << " us; late (eyeo decided) " << stats_.matches_late
++          << "; comparison with eyeo: same " << stats_.shadow_same
+           << ", different " << stats_.shadow_different << ", unavailable "
+           << stats_.shadow_unavailable;
+   latencies_.clear();
+@@ -222,12 +246,63 @@ void AdblockRustEngineHost::CheckPendingMatches() {
+     watchdog_timer_.Stop();
+     return;
+   }
+-  // Replies come back in order: the oldest query is at the front.
+-  if (base::TimeTicks::Now() - pending_matches_.front().sent > kMatchTimeout) {
+-    LOG(WARNING) << "[adblock-rust] Match took more than "
++  const base::TimeTicks now = base::TimeTicks::Now();
++  // Much later than kWatchdogPeriod, the browser thread itself was stalled:
++  // replies of the utility may be waiting behind this task. This run decides
++  // nothing, so that they are read first. Never twice in a row: on a thread
++  // that stays busy, a hung utility is still stopped and eyeo still decides.
++  const bool stalled = now - last_watchdog_run_ > kBrowserStall;
++  last_watchdog_run_ = now;
++  if (stalled && !watchdog_skipped_) {
++    watchdog_skipped_ = true;
++    VLOG(1) << "[adblock-rust] Browser thread stalled: replies read first";
++    return;
++  }
++  watchdog_skipped_ = false;
++  // Stopped only when the utility makes no progress: no reply for
++  // kMatchTimeout while queries wait. A page that fills the queue with costly
++  // queries makes the utility slow, not hung: eyeo decides the late queries
++  // (below), and adblock-rust is not turned off for the session.
++  if (now - last_progress_ > kMatchTimeout) {
++    LOG(WARNING) << "[adblock-rust] No reply for more than "
+                  << kMatchTimeout.InSeconds() << " s: engine stopped";
+     StopEngine();
+     OnEngineFailure("match timeout");
++    return;
++  }
++  // Queries older than kMatchFallbackDelay are decided by eyeo now. The
++  // callbacks are taken first and run after the loop: a callback must not see
++  // the deque being walked.
++  std::vector<MatchCallback> late;
++  for (PendingMatch& pending : pending_matches_) {
++    if (now - pending.sent < kMatchFallbackDelay) {
++      break;
++    }
++    if (pending.callback) {
++      late.push_back(std::move(pending.callback));
++    }
++  }
++  if (late.empty()) {
++    return;
++  }
++  stats_.matches_late += late.size();
++  VLOG(1) << "[adblock-rust] " << late.size() << " request(s) not answered in "
++          << kMatchFallbackDelay.InMilliseconds() << " ms: eyeo decides";
++  for (MatchCallback& callback : late) {
++    std::move(callback).Run(std::nullopt);
++  }
++}
++
++void AdblockRustEngineHost::AnswerPendingMatches() {
++  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
++  base::circular_deque<PendingMatch> pending;
++  pending.swap(pending_matches_);
++  watchdog_timer_.Stop();
++  for (PendingMatch& match : pending) {
++    if (match.callback) {
++      ++stats_.matches_unavailable;
++      std::move(match.callback).Run(std::nullopt);
++    }
+   }
+ }
+ 
+@@ -574,10 +649,10 @@ void AdblockRustEngineHost::StopEngine() {
+     process_.Terminate(/*exit_code=*/0, /*wait=*/false);
+     process_ = base::Process();
+   }
+-  // Resetting the remote runs the pending Match callbacks with their default
+-  // (std::nullopt), synchronously.
++  // The queries not answered yet go to eyeo. Resetting the remote then drops
++  // the reply handlers of the old link: they find no pending query.
++  AnswerPendingMatches();
+   remote_.reset();
+-  pending_matches_.clear();
+   if (state_ == State::kReady || state_ == State::kBuilding) {
+     state_ = State::kStarting;
+   }
+diff --git a/components/adblock/rust_engine/browser/adblock_rust_engine_host.h b/components/adblock/rust_engine/browser/adblock_rust_engine_host.h
+--- a/components/adblock/rust_engine/browser/adblock_rust_engine_host.h
++++ b/components/adblock/rust_engine/browser/adblock_rust_engine_host.h
+@@ -38,10 +38,11 @@ namespace adblock_rust {
+ // configuration and forwards Match queries. Everything that comes back is
+ // checked; anything unexpected makes the request go to eyeo.
+ //
+-// Fallback to eyeo: engine absent, being built, crashed, hung (Match over 2 s,
+-// Build over 60 s), or reply refused. After a crash the process is started
+-// again (1 s, 10 s, 60 s); three failures within ten minutes and adblock-rust
+-// stays off (eyeo) for the rest of the session.
++// Fallback to eyeo: engine absent, being built, crashed, slow (no answer to a
++// Match within 250 ms: eyeo decides that request), hung (Match over 2 s, Build
++// over 60 s: the process is stopped), or reply refused. After a crash the
++// process is started again (1 s, 10 s, 60 s); three failures within ten
++// minutes and adblock-rust stays off (eyeo) for the rest of the session.
+ //
+ // The host does not depend on //content: the process is started by the
+ // injected Launcher, so the whole state machine is unit tested in-process.
+@@ -87,6 +88,10 @@ class AdblockRustEngineHost
+     uint64_t engine_failures = 0;
+     uint64_t matches_sent = 0;
+     uint64_t matches_unavailable = 0;
++    // Answered by eyeo because adblock-rust was slower than
++    // kMatchFallbackDelay; their replies, when they come, are not used.
++    uint64_t matches_late = 0;
++    uint64_t late_replies = 0;
+     uint64_t replies_refused = 0;
+     uint64_t shadow_same = 0;
+     uint64_t shadow_different = 0;
+@@ -101,9 +106,23 @@ class AdblockRustEngineHost
+ 
+   static constexpr base::TimeDelta kStartupDelay = base::Seconds(3);
+   static constexpr base::TimeDelta kRebuildDelay = base::Seconds(2);
++  // A request that adblock-rust has not answered after this delay is decided
++  // by eyeo (the page does not wait longer). The engine answers in well under
++  // 2 ms on a quiet machine and under 70 ms in a burst of 1500 requests on a
++  // loaded one (INTEGRATION.md): the delay is only reached by a stuck or very
++  // slow utility.
++  static constexpr base::TimeDelta kMatchFallbackDelay =
++      base::Milliseconds(250);
++  // No reply at all for this long while queries wait: the utility is hung
++  // and is stopped. Measured from the last reply (progress), not from the age
++  // of the oldest query: a slow utility that keeps answering is not stopped.
+   static constexpr base::TimeDelta kMatchTimeout = base::Seconds(2);
+   static constexpr base::TimeDelta kBuildTimeout = base::Seconds(60);
+-  static constexpr base::TimeDelta kWatchdogPeriod = base::Milliseconds(250);
++  static constexpr base::TimeDelta kWatchdogPeriod = base::Milliseconds(50);
++  // A watchdog run this much later than the previous one means the browser
++  // thread itself was stalled (swap, disk, a long task): see
++  // CheckPendingMatches.
++  static constexpr base::TimeDelta kBrowserStall = base::Milliseconds(250);
+   static constexpr base::TimeDelta kUpdateRequestDelay = base::Seconds(10);
+   static constexpr base::TimeDelta kFailureWindow = base::Minutes(10);
+   static constexpr size_t kMaxFailures = 3;
+@@ -160,8 +179,16 @@ class AdblockRustEngineHost
+ 
+  private:
+   struct PendingMatch {
++    PendingMatch(uint64_t id, base::TimeTicks sent, MatchCallback callback);
++    PendingMatch(PendingMatch&&);
++    PendingMatch& operator=(PendingMatch&&);
++    ~PendingMatch();
++
+     uint64_t id;
+     base::TimeTicks sent;
++    // Null once answered: by eyeo after kMatchFallbackDelay (the reply is
++    // still awaited, to watch for a hung utility), or when the engine stops.
++    MatchCallback callback;
+   };
+ 
+   void OnModeChanged();
+@@ -175,9 +202,11 @@ class AdblockRustEngineHost
+   void OnMatchReply(uint64_t id,
+                     size_t candidates_sent,
+                     uint64_t generation_sent,
+-                    MatchCallback callback,
+                     mojom::MatchResultPtr result);
+   void CheckPendingMatches();
++  // Empties pending_matches_ and runs the callbacks not answered yet with
++  // std::nullopt (eyeo decides).
++  void AnswerPendingMatches();
+   void RecordLatency(base::TimeDelta latency);
+   void EnsureLaunched();
+   void OnProcessLaunched(uint64_t launch_epoch, const base::Process& process);
+@@ -231,6 +260,10 @@ class AdblockRustEngineHost
+   base::OneShotTimer build_timeout_timer_;
+   base::OneShotTimer update_timer_;
+   base::RepeatingTimer watchdog_timer_;
++  base::TimeTicks last_watchdog_run_;
++  bool watchdog_skipped_ = false;
++  // Last reply of the utility, or the time the queue stopped being empty.
++  base::TimeTicks last_progress_;
+ 
+   base::WeakPtrFactory<AdblockRustEngineHost> weak_ptr_factory_{this};
+ };
+diff --git a/components/adblock/rust_engine/browser/raw_list_copying_conversion_executors.cc b/components/adblock/rust_engine/browser/raw_list_copying_conversion_executors.cc
+--- a/components/adblock/rust_engine/browser/raw_list_copying_conversion_executors.cc
++++ b/components/adblock/rust_engine/browser/raw_list_copying_conversion_executors.cc
+@@ -17,13 +17,14 @@ void OnConverted(base::WeakPtr<RawListStore> store,
+                  bool copied,
+                  base::OnceCallback<void(adblock::ConversionResult)> callback,
+                  adblock::ConversionResult result) {
+-  if (copied && store) {
++  if (store) {
+     // Keep the copy only if eyeo installs the list (not a redirect, not an
+-    // error).
++    // error). Called even when the copy failed: it ends the copy in flight.
+     store->FinishCopy(
+         subscription_url,
+-        absl::holds_alternative<std::unique_ptr<adblock::FlatbufferData>>(
+-            result));
++        copied &&
++            absl::holds_alternative<std::unique_ptr<adblock::FlatbufferData>>(
++                result));
+   }
+   std::move(callback).Run(std::move(result));
+ }
+diff --git a/components/adblock/rust_engine/browser/raw_list_store.cc b/components/adblock/rust_engine/browser/raw_list_store.cc
+--- a/components/adblock/rust_engine/browser/raw_list_store.cc
++++ b/components/adblock/rust_engine/browser/raw_list_store.cc
+@@ -175,12 +175,16 @@ const adblock::ConversionExecutors* RawListStore::WrapConversionExecutors(
+ void RawListStore::BeginCopy(const GURL& url,
+                              const base::FilePath& source,
+                              base::OnceCallback<void(bool)> done) {
++  copies_in_flight_.insert(url);
+   file_task_runner_->PostTaskAndReplyWithResult(
+       FROM_HERE, base::BindOnce(&CopyToPart, directory_, url, source),
+       std::move(done));
+ }
+ 
+ void RawListStore::FinishCopy(const GURL& url, bool keep) {
++  if (auto it = copies_in_flight_.find(url); it != copies_in_flight_.end()) {
++    copies_in_flight_.erase(it);
++  }
+   file_task_runner_->PostTaskAndReplyWithResult(
+       FROM_HERE, base::BindOnce(&RenameOrDeletePart, directory_, url, keep),
+       base::BindOnce(&RawListStore::OnCopyRenamed,
+@@ -205,6 +209,11 @@ void RawListStore::DeleteAllExcept(const std::vector<GURL>& keep) {
+   for (const GURL& url : keep) {
+     names.insert(FileNameFor(url));
+   }
++  // A build may clean the directory while eyeo converts other lists (first
++  // download, update of all the lists): their copies must survive it.
++  for (const GURL& url : copies_in_flight_) {
++    names.insert(BaseNameFor(url) + kPartExtension);
++  }
+   file_task_runner_->PostTask(
+       FROM_HERE,
+       base::BindOnce(&DeleteUnknownFiles, directory_, std::move(names)));
+diff --git a/components/adblock/rust_engine/browser/raw_list_store.h b/components/adblock/rust_engine/browser/raw_list_store.h
+--- a/components/adblock/rust_engine/browser/raw_list_store.h
++++ b/components/adblock/rust_engine/browser/raw_list_store.h
+@@ -5,6 +5,7 @@
+ #define COMPONENTS_ADBLOCK_RUST_ENGINE_BROWSER_RAW_LIST_STORE_H_
+ 
+ #include <memory>
++#include <set>
+ #include <string>
+ #include <vector>
+ 
+@@ -74,7 +75,8 @@ class RawListStore : public base::SupportsUserData::Data {
+       base::RepeatingCallback<bool()> copy_enabled);
+ 
+   // Copies `source` to "<name>.part". `done` always runs, with true on
+-  // success. Lists over kMaxListBytes are not copied.
++  // success. Lists over kMaxListBytes are not copied. Each BeginCopy must be
++  // followed by one FinishCopy: until then the copy is "in flight".
+   void BeginCopy(const GURL& url,
+                  const base::FilePath& source,
+                  base::OnceCallback<void(bool)> done);
+@@ -87,8 +89,9 @@ class RawListStore : public base::SupportsUserData::Data {
+                  base::OnceCallback<void(ReadResult)> done);
+ 
+   // Deletes every file of the directory whose name is not "<hex>.txt" of one
+-  // of `keep` (old lists, leftover ".part" files). Names are compared one by
+-  // one: no pattern.
++  // of `keep` (old lists, leftover ".part" files), except the ".part" file of
++  // a copy in flight: eyeo is still converting that list, whose subscription
++  // may not be installed yet. Names are compared one by one: no pattern.
+   void DeleteAllExcept(const std::vector<GURL>& keep);
+   // Deletes the directory (engine switched off: no trace left).
+   void DeleteAll();
+@@ -107,6 +110,9 @@ class RawListStore : public base::SupportsUserData::Data {
+   scoped_refptr<base::SequencedTaskRunner> file_task_runner_;
+   std::vector<std::unique_ptr<RawListCopyingConversionExecutors>> executors_;
+   base::RepeatingClosureList change_callbacks_;
++  // Lists between BeginCopy and FinishCopy. File work runs in posting order,
++  // so a deletion posted in between runs before the rename.
++  std::multiset<GURL> copies_in_flight_;
+   base::WeakPtrFactory<RawListStore> weak_ptr_factory_{this};
+ };
+ 
+diff --git a/components/adblock/rust_engine/common/pref_names.h b/components/adblock/rust_engine/common/pref_names.h
+--- a/components/adblock/rust_engine/common/pref_names.h
++++ b/components/adblock/rust_engine/common/pref_names.h
+@@ -10,12 +10,12 @@ namespace adblock::prefs {
+ // pref, integer, a value of adblock::AdblockEngineMode):
+ //   0 = eyeo only;
+ //   1 = comparison: adblock-rust also classifies each request, eyeo decides,
+-//       the differences are logged with VLOG (default);
+-//   2 = adblock-rust decides, eyeo is the fallback.
++//       the differences are logged with VLOG;
++//   2 = adblock-rust decides, eyeo is the fallback (default).
+ // The kr0m1t3-adblock-rust flag in chrome://flags overrides it when set.
+ inline constexpr char kKr0m1t3AdblockEngine[] = "kr0m1t3.adblock_engine";
+-// Default value of kKr0m1t3AdblockEngine: comparison (shadow).
+-inline constexpr int kKr0m1t3AdblockEngineDefault = 1;
++// Default value of kKr0m1t3AdblockEngine: adblock-rust decides (active).
++inline constexpr int kKr0m1t3AdblockEngineDefault = 2;
+ 
+ }  // namespace adblock::prefs
+ 
+diff --git a/components/adblock/rust_engine/test/adblock_rust_engine_host_unittest.cc b/components/adblock/rust_engine/test/adblock_rust_engine_host_unittest.cc
+--- a/components/adblock/rust_engine/test/adblock_rust_engine_host_unittest.cc
++++ b/components/adblock/rust_engine/test/adblock_rust_engine_host_unittest.cc
+@@ -15,6 +15,8 @@
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/test/scoped_feature_list.h"
+ #include "base/test/task_environment.h"
+ #include "components/adblock/core/features.h"
+@@ -38,6 +40,10 @@ using adblock::Subscription;
+ enum class FakeMode {
+   kReal,
+   kHangMatch,
++  // Answers each Match correctly, but kSlowReply late.
++  kSlowMatch,
++  // Answers each Match correctly, one reply per ReplyNext() call, in order.
++  kQueuedMatch,
+   kBadIndex,
+   kBadGeneration,
+   kBadImportant,
+@@ -46,6 +52,9 @@ enum class FakeMode {
+   kRefuseBuild,
+ };
+ 
++// Longer than kMatchFallbackDelay, shorter than kMatchTimeout.
++constexpr base::TimeDelta kSlowReply = base::Milliseconds(700);
++
+ // The real service behind a mojo receiver, with injectable misbehaviour.
+ class FakeEngine : public mojom::AdblockRustEngine {
+  public:
+@@ -88,6 +97,31 @@ class FakeEngine : public mojom::AdblockRustEngine {
+       held_matches_.push_back(std::move(callback));
+       return;
+     }
++    if (mode_ == FakeMode::kQueuedMatch) {
++      real_.Match(std::move(query),
++                  base::BindOnce(
++                      [](std::vector<base::OnceClosure>* queue,
++                         MatchCallback callback, mojom::MatchResultPtr result) {
++                        queue->push_back(base::BindOnce(std::move(callback),
++                                                        std::move(result)));
++                      },
++                      &queued_replies_, std::move(callback)));
++      return;
++    }
++    if (mode_ == FakeMode::kSlowMatch) {
++      real_.Match(std::move(query),
++                  base::BindOnce(
++                      [](MatchCallback callback, mojom::MatchResultPtr result) {
++                        base::SequencedTaskRunner::GetCurrentDefault()
++                            ->PostDelayedTask(
++                                FROM_HERE,
++                                base::BindOnce(std::move(callback),
++                                               std::move(result)),
++                                kSlowReply);
++                      },
++                      std::move(callback)));
++      return;
++    }
+     real_.Match(std::move(query),
+                 base::BindOnce(
+                     [](FakeMode mode, MatchCallback callback,
+@@ -107,6 +141,16 @@ class FakeEngine : public mojom::AdblockRustEngine {
+ 
+   void set_mode(FakeMode mode) { mode_ = mode; }
+   void Crash() { receiver_.reset(); }
++  // kQueuedMatch: sends the oldest reply. False when none is left.
++  bool ReplyNext() {
++    if (queued_replies_.empty()) {
++      return false;
++    }
++    base::OnceClosure reply = std::move(queued_replies_.front());
++    queued_replies_.erase(queued_replies_.begin());
++    std::move(reply).Run();
++    return true;
++  }
+ 
+   int builds = 0;
+   int matches = 0;
+@@ -118,6 +162,7 @@ class FakeEngine : public mojom::AdblockRustEngine {
+   AdblockRustEngineImpl real_;
+   BuildCallback held_build_;
+   std::vector<MatchCallback> held_matches_;
++  std::vector<base::OnceClosure> queued_replies_;
+ };
+ 
+ GURL List1() {
+@@ -217,9 +262,11 @@ class AdblockRustEngineHostTest : public testing::Test {
+   std::unique_ptr<Host> host_;
+ };
+ 
+-TEST_F(AdblockRustEngineHostTest, DefaultIsComparisonMode) {
++TEST_F(AdblockRustEngineHostTest, DefaultIsActiveMode) {
++  // adblock-rust decides by default, eyeo is the fallback (12 Dec. 2026).
++  EXPECT_EQ(adblock::prefs::kKr0m1t3AdblockEngineDefault, 2);
+   CreateHost();
+-  EXPECT_EQ(host_->mode(), adblock::AdblockEngineMode::kShadow);
++  EXPECT_EQ(host_->mode(), adblock::AdblockEngineMode::kActive);
+ }
+ 
+ TEST_F(AdblockRustEngineHostTest, EyeoModeStartsNothingAndLeavesNoTrace) {
+@@ -336,14 +383,177 @@ TEST_F(AdblockRustEngineHostTest, HungMatchIsStopped) {
+                      *out = outcome.has_value() ? 1 : 2;
+                    },
+                    out));
+-  Advance(base::Seconds(1));
++  // Not answered yet just before the fallback delay.
++  Advance(Host::kMatchFallbackDelay - Host::kWatchdogPeriod);
+   EXPECT_EQ(*out, 0);
++  // After it, eyeo decides this request; the process is not stopped yet.
++  Advance(2 * Host::kWatchdogPeriod);
++  EXPECT_EQ(*out, 2);
++  EXPECT_EQ(host_->stats().matches_late, 1u);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  EXPECT_TRUE(host_->IsReady());
++  // Still no answer after kMatchTimeout: the utility is hung and stopped.
+   Advance(Host::kMatchTimeout);
++  EXPECT_EQ(host_->stats().engine_failures, 1u);
++  EXPECT_FALSE(host_->IsReady());
++  EXPECT_EQ(*out, 2);
++}
++
++// The browser thread stalls for longer than kMatchTimeout while the reply of
++// the utility waits in its queue: the reply is used, nothing is stopped.
++TEST_F(AdblockRustEngineHostTest, StalledBrowserThreadReadsRepliesFirst) {
++  next_mode_ = FakeMode::kSlowMatch;
++  StartReady();
++  auto out = std::make_shared<int>(0);
++  host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                               {{"https://ads.example/a.js", "ads.example",
++                                 "news.example", true}}),
++               base::BindOnce(
++                   [](std::shared_ptr<int> out,
++                      std::optional<Host::MatchOutcome> outcome) {
++                     *out = outcome.has_value() ? 1 : 2;
++                   },
++                   out));
++  // The query reaches the utility, which answers kSlowReply later.
++  task_environment_.RunUntilIdle();
++  // Then the clock moves and no task runs: the watchdog and the reply are both
++  // due, the watchdog first.
++  task_environment_.AdvanceClock(Host::kMatchTimeout + Host::kWatchdogPeriod);
++  task_environment_.RunUntilIdle();
++  EXPECT_EQ(*out, 1);
++  EXPECT_EQ(host_->stats().matches_late, 0u);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  EXPECT_TRUE(host_->IsReady());
++}
++
++// After a stall, a utility that is really hung is stopped on the next run.
++TEST_F(AdblockRustEngineHostTest, HungMatchIsStoppedAfterAStall) {
++  next_mode_ = FakeMode::kHangMatch;
++  StartReady();
++  auto out = std::make_shared<int>(0);
++  host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                               {{"https://ads.example/a.js", "ads.example",
++                                 "news.example", true}}),
++               base::BindOnce(
++                   [](std::shared_ptr<int> out,
++                      std::optional<Host::MatchOutcome> outcome) {
++                     *out = outcome.has_value() ? 1 : 2;
++                   },
++                   out));
++  task_environment_.RunUntilIdle();
++  task_environment_.AdvanceClock(Host::kMatchTimeout + Host::kWatchdogPeriod);
++  task_environment_.RunUntilIdle();
++  EXPECT_EQ(*out, 0);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  Advance(Host::kWatchdogPeriod);
+   EXPECT_EQ(*out, 2);
+   EXPECT_EQ(host_->stats().engine_failures, 1u);
+   EXPECT_FALSE(host_->IsReady());
+ }
+ 
++// Contre-vérification AB-2: a page fills the queue with costly queries. The
++// utility answers one query every 10 ms, so the last one waits 4 s, twice
++// kMatchTimeout. It is slow, not hung: eyeo decides the late queries, and the
++// utility is neither stopped nor counted as a failure.
++TEST_F(AdblockRustEngineHostTest, SlowButAnsweringUtilityIsNotStopped) {
++  next_mode_ = FakeMode::kQueuedMatch;
++  StartReady();
++  constexpr int kQueries = 400;
++  auto answered = std::make_shared<int>(0);
++  for (int i = 0; i < kQueries; ++i) {
++    host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                                 {{"https://ads.example/a.js", "ads.example",
++                                   "news.example", true}}),
++                 base::BindOnce(
++                     [](std::shared_ptr<int> answered,
++                        std::optional<Host::MatchOutcome> outcome) {
++                       ++*answered;
++                     },
++                     answered));
++  }
++  task_environment_.RunUntilIdle();
++  int replies = 0;
++  while (engine().ReplyNext()) {
++    ++replies;
++    Advance(base::Milliseconds(10));
++  }
++  EXPECT_EQ(replies, kQueries);
++  EXPECT_EQ(*answered, kQueries);
++  EXPECT_GT(host_->stats().matches_late, 0u);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  EXPECT_TRUE(host_->IsReady());
++}
++
++// The same queue, but the utility stops answering after 100 replies: it is
++// stopped kMatchTimeout after its last reply.
++TEST_F(AdblockRustEngineHostTest, UtilityThatStopsAnsweringIsStopped) {
++  next_mode_ = FakeMode::kQueuedMatch;
++  StartReady();
++  for (int i = 0; i < 200; ++i) {
++    host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                                 {{"https://ads.example/a.js", "ads.example",
++                                   "news.example", true}}),
++                 base::DoNothing());
++  }
++  task_environment_.RunUntilIdle();
++  for (int i = 0; i < 100; ++i) {
++    ASSERT_TRUE(engine().ReplyNext());
++    Advance(base::Milliseconds(10));
++  }
++  Advance(Host::kMatchTimeout - Host::kWatchdogPeriod);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  Advance(2 * Host::kWatchdogPeriod);
++  EXPECT_EQ(host_->stats().engine_failures, 1u);
++  EXPECT_FALSE(host_->IsReady());
++}
++
++TEST_F(AdblockRustEngineHostTest, SlowReplyIsDecidedByEyeoThenIgnored) {
++  next_mode_ = FakeMode::kSlowMatch;
++  StartReady();
++  auto calls = std::make_shared<int>(0);
++  auto out = std::make_shared<int>(0);
++  host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                               {{"https://ads.example/a.js", "ads.example",
++                                 "news.example", true}}),
++               base::BindOnce(
++                   [](std::shared_ptr<int> calls, std::shared_ptr<int> out,
++                      std::optional<Host::MatchOutcome> outcome) {
++                     ++*calls;
++                     *out = outcome.has_value() ? 1 : 2;
++                   },
++                   calls, out));
++  Advance(Host::kMatchFallbackDelay + Host::kWatchdogPeriod);
++  EXPECT_EQ(*out, 2);
++  // The reply comes later: not used, the callback does not run again, and a
++  // slow (not hung) engine is not a failure.
++  Advance(kSlowReply);
++  EXPECT_EQ(*calls, 1);
++  EXPECT_EQ(host_->stats().late_replies, 1u);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++  EXPECT_TRUE(host_->IsReady());
++  Advance(Host::kMatchTimeout);
++  EXPECT_EQ(host_->stats().engine_failures, 0u);
++}
++
++TEST_F(AdblockRustEngineHostTest, DestroyingTheHostAnswersPendingQueries) {
++  next_mode_ = FakeMode::kHangMatch;
++  StartReady();
++  auto out = std::make_shared<int>(0);
++  host_->Match(test::MakeQuery(mojom::RequestType::kScript,
++                               {{"https://ads.example/a.js", "ads.example",
++                                 "news.example", true}}),
++               base::BindOnce(
++                   [](std::shared_ptr<int> out,
++                      std::optional<Host::MatchOutcome> outcome) {
++                     *out = outcome.has_value() ? 1 : 2;
++                   },
++                   out));
++  task_environment_.RunUntilIdle();
++  // Without Shutdown(): the caller still gets an answer (eyeo decides).
++  host_.reset();
++  EXPECT_EQ(*out, 2);
++}
++
+ TEST_F(AdblockRustEngineHostTest, UntrustedRepliesAreRefused) {
+   for (FakeMode mode : {FakeMode::kBadIndex, FakeMode::kBadGeneration,
+                         FakeMode::kBadImportant}) {
+@@ -360,6 +570,12 @@ TEST_F(AdblockRustEngineHostTest, UntrustedRepliesAreRefused) {
+     // An impossible answer stops the process; another generation is a race.
+     EXPECT_EQ(host_->stats().engine_failures,
+               mode == FakeMode::kBadGeneration ? 0u : 1u);
++    if (mode != FakeMode::kBadGeneration) {
++      // The next engine runs in a new process, not in the suspect one.
++      EXPECT_FALSE(host_->IsReady());
++      Advance(base::Seconds(2));
++      EXPECT_EQ(engines_.size(), 2u);
++    }
+     host_->Shutdown();
+   }
+   host_.reset();
+diff --git a/components/adblock/rust_engine/test/raw_list_store_unittest.cc b/components/adblock/rust_engine/test/raw_list_store_unittest.cc
+--- a/components/adblock/rust_engine/test/raw_list_store_unittest.cc
++++ b/components/adblock/rust_engine/test/raw_list_store_unittest.cc
+@@ -204,6 +204,51 @@ TEST_F(RawListStoreTest, DeleteAllExceptKeepsOnlyTheListedCopies) {
+   EXPECT_TRUE(base::PathExists(dir_.GetPath()));
+ }
+ 
++// A build cleans the directory while eyeo still converts a list (first
++// download, or update of all the lists): the copy in flight survives, and is
++// cleaned again once finished.
++TEST_F(RawListStoreTest, DeleteAllExceptKeepsCopiesInFlight) {
++  ASSERT_TRUE(base::WriteFile(download_, "||ads.example^"));
++  base::test::TestFuture<bool> copied;
++  store_->BeginCopy(Url(), download_, copied.GetCallback());
++  ASSERT_TRUE(copied.Get());
++  store_->DeleteAllExcept({});
++  store_->FinishCopy(Url(), /*keep=*/true);
++  base::test::TestFuture<void> flushed;
++  store_->FlushForTesting(flushed.GetCallback());
++  ASSERT_TRUE(flushed.Wait());
++  std::string text;
++  ASSERT_TRUE(base::ReadFileToString(Copy(), &text));
++  EXPECT_EQ(text, "||ads.example^");
++
++  std::string part_name = RawListStore::FileNameFor(Url());
++  part_name.replace(part_name.size() - 4, 4, ".part");
++  const base::FilePath part = store_->directory().AppendASCII(part_name);
++  ASSERT_TRUE(base::WriteFile(part, "leftover"));
++  store_->DeleteAllExcept({Url()});
++  base::test::TestFuture<void> flushed_again;
++  store_->FlushForTesting(flushed_again.GetCallback());
++  ASSERT_TRUE(flushed_again.Wait());
++  EXPECT_FALSE(base::PathExists(part));
++  EXPECT_TRUE(base::PathExists(Copy()));
++}
++
++// A copy that failed (list too large) still ends the copy in flight.
++TEST_F(RawListStoreTest, FailedCopyIsNotKeptInFlight) {
++  Convert(/*copy_enabled=*/true, std::string(kMaxListBytes + 1, 'a'));
++  EXPECT_EQ(inner_.calls, 1);
++  std::string part_name = RawListStore::FileNameFor(Url());
++  part_name.replace(part_name.size() - 4, 4, ".part");
++  ASSERT_TRUE(base::CreateDirectory(store_->directory()));
++  const base::FilePath part = store_->directory().AppendASCII(part_name);
++  ASSERT_TRUE(base::WriteFile(part, "leftover"));
++  store_->DeleteAllExcept({});
++  base::test::TestFuture<void> flushed;
++  store_->FlushForTesting(flushed.GetCallback());
++  ASSERT_TRUE(flushed.Wait());
++  EXPECT_FALSE(base::PathExists(part));
++}
++
+ TEST_F(RawListStoreTest, DeleteAllRemovesTheDirectoryOnly) {
+   ASSERT_TRUE(base::CreateDirectory(store_->directory()));
+   ASSERT_TRUE(base::WriteFile(Copy(), "a"));
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Adblock-rust.inc b/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Adblock-rust.inc
+--- a/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Adblock-rust.inc
++++ b/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Adblock-rust.inc
+@@ -39,10 +39,11 @@ const FeatureEntry::FeatureVariation kKr0m1t3AdblockRustVariations[] = {
+      "Ad blocker: adblock-rust engine",
+      "Chooses which engine blocks the network requests of the ad blocker. "
+      "Default: the setting \"Blocking engine\" in the ad blocker settings "
+-     "decides. Disabled: eyeo only. Enabled or \"Comparison (eyeo decides)\": "
+-     "adblock-rust also classifies each request, eyeo decides, and the "
+-     "differences are logged. \"adblock-rust decides\": adblock-rust decides, "
+-     "eyeo is the fallback. When this flag is set, it overrides the setting.",
++     "decides (adblock-rust decides, unless changed). Disabled: eyeo only. "
++     "Enabled or \"adblock-rust decides\": adblock-rust decides, eyeo is the "
++     "fallback. \"Comparison (eyeo decides)\": adblock-rust also classifies "
++     "each request, eyeo decides, and the differences are logged. When this "
++     "flag is set, it overrides the setting.",
+      kOsAll,
+      FEATURE_WITH_PARAMS_VALUE_TYPE(adblock::kKr0m1t3AdblockRust,
+                                     kKr0m1t3AdblockRustVariations,
+--

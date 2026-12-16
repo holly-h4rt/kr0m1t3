@@ -1,0 +1,167 @@
+From: askanen <hello@askanen.ch>
+Date: Sun, 6 Dec 2026 00:54:11 +0000
+Subject: Remove Google and Bing from the search engines
+
+Google and Microsoft Bing are no longer offered as search engines:
+- they are removed from the regional lists of prepopulated engines, so
+  they are neither in the search engine settings nor in the search engine
+  choice screen nor in the list of all the engines known to the regional
+  lists;
+- the Google in English engine added by Cromite is no longer added;
+- the @gemini and @aimode site search shortcuts (Gemini and Google AI
+  Mode) are removed.
+
+Their definitions stay in the built-in data, so that an engine set by the
+user (added by hand), by an extension or by a policy is still recognized.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ .../regional_capabilities_utils.cc            | 37 ++++++++++++++-----
+ .../template_url_prepopulate_data.cc          |  2 -
+ .../template_url_starter_pack_data.cc         | 28 +-------------
+ 3 files changed, 29 insertions(+), 38 deletions(-)
+
+diff --git a/components/regional_capabilities/regional_capabilities_utils.cc b/components/regional_capabilities/regional_capabilities_utils.cc
+--- a/components/regional_capabilities/regional_capabilities_utils.cc
++++ b/components/regional_capabilities/regional_capabilities_utils.cc
+@@ -71,6 +71,25 @@ void ShufflePrepopulatedEngines(
+   std::shuffle(engines.begin(), engines.end(), generator);
+ }
+ 
++// kr0m1t3: Google and Microsoft Bing are not offered as search engines, in
++// any list. Their definitions stay in `kAllEngines`, so that an engine set by
++// the user, an extension or a policy is still recognized.
++bool IsOfferedEngine(const PrepopulatedEngine* engine) {
++  return engine->id != TemplateURLPrepopulateData::google.id &&
++         engine->id != TemplateURLPrepopulateData::bing.id;
++}
++
++std::vector<raw_ptr<const PrepopulatedEngine>> GetOfferedEngines(
++    base::span<const raw_ptr<const PrepopulatedEngine>> engines) {
++  std::vector<raw_ptr<const PrepopulatedEngine>> offered;
++  for (const PrepopulatedEngine* engine : engines) {
++    if (IsOfferedEngine(engine)) {
++      offered.push_back(engine);
++    }
++  }
++  return offered;
++}
++
+ // Returns the entries of `TemplateURLPrepopulateData::kAllEngines` that at
+ // least one regional list references, preserving their order.
+ std::vector<raw_ptr<const PrepopulatedEngine>>
+@@ -88,7 +107,7 @@ ComputePrepopulatedEnginesInRegionalLists() {
+   std::vector<raw_ptr<const PrepopulatedEngine>> engines;
+   for (const PrepopulatedEngine* engine :
+        TemplateURLPrepopulateData::kAllEngines) {
+-    if (referenced_engines.contains(engine)) {
++    if (referenced_engines.contains(engine) && IsOfferedEngine(engine)) {
+       engines.push_back(engine);
+     }
+   }
+@@ -202,15 +221,14 @@ std::vector<raw_ptr<const PrepopulatedEngine>> GetPrepopulatedEngines(
+     case SearchEngineListType::kTopN: {
+       // Some regional lists can have more (e.g. EEA lists) or fewer (e.g. the
+       // default) than 5 entries.
+-      size_t num_top_engines = std::min(regional_settings.search_engines.size(),
+-                                        kTopSearchEnginesThreshold);
+-      engines = base::ToVector<raw_ptr<const PrepopulatedEngine>>(
+-          base::span(regional_settings.search_engines).first(num_top_engines));
++      engines = GetOfferedEngines(regional_settings.search_engines);
++      if (engines.size() > kTopSearchEnginesThreshold) {
++        engines.resize(kTopSearchEnginesThreshold);
++      }
+       break;
+     }
+     case SearchEngineListType::kShuffled: {
+-      engines = base::ToVector<raw_ptr<const PrepopulatedEngine>>(
+-          regional_settings.search_engines);
++      engines = GetOfferedEngines(regional_settings.search_engines);
+       ShufflePrepopulatedEngines(engines, prefs);
+       break;
+     }
+@@ -237,7 +255,7 @@ GetAllEeaRegionPrepopulatedEngines() {
+     const auto& search_engines =
+         GetRegionalSettings(eea_country_id).search_engines;
+ 
+-    for (const auto& search_engine : search_engines) {
++    for (const auto& search_engine : GetOfferedEngines(search_engines)) {
+       if (auto [_, added] = used_engines.emplace(search_engine->id); added) {
+         result.push_back(search_engine.get());
+       }
+@@ -248,8 +266,7 @@ GetAllEeaRegionPrepopulatedEngines() {
+ }
+ 
+ std::vector<raw_ptr<const PrepopulatedEngine>> GetDefaultPrepopulatedEngines() {
+-  return base::ToVector<raw_ptr<const PrepopulatedEngine>>(
+-      GetRegionalSettings(CountryId()).search_engines);
++  return GetOfferedEngines(GetRegionalSettings(CountryId()).search_engines);
+ }
+ 
+ const base::span<
+diff --git a/components/search_engines/template_url_prepopulate_data.cc b/components/search_engines/template_url_prepopulate_data.cc
+--- a/components/search_engines/template_url_prepopulate_data.cc
++++ b/components/search_engines/template_url_prepopulate_data.cc
+@@ -214,7 +214,6 @@ std::vector<std::unique_ptr<TemplateURLData>> GetPrepopulatedEngines(
+         regional_prepopulated_engines) {
+   std::vector<std::unique_ptr<TemplateURLData>> t_urls =
+       GetPrepopulatedEnginesChromium(prefs, regional_prepopulated_engines);
+-  t_urls.push_back(TemplateURLDataFromPrepopulatedEngine(googleen));
+   t_urls.push_back(TemplateURLDataFromPrepopulatedEngine(duckduckgo_light));
+   return t_urls;
+ }
+@@ -245,7 +244,6 @@ std::vector<std::unique_ptr<TemplateURLData>> GetLocalPrepopulatedEngines(
+                             country_id, prefs,
+                             regional_capabilities::SearchEngineListType::kTopN),
+                         &PrepopulatedEngineToTemplateURLData);
+-  t_urls.push_back(TemplateURLDataFromPrepopulatedEngine(googleen));
+   t_urls.push_back(TemplateURLDataFromPrepopulatedEngine(duckduckgo_light));
+   return t_urls;
+ }
+diff --git a/components/search_engines/template_url_starter_pack_data.cc b/components/search_engines/template_url_starter_pack_data.cc
+--- a/components/search_engines/template_url_starter_pack_data.cc
++++ b/components/search_engines/template_url_starter_pack_data.cc
+@@ -57,16 +57,6 @@ const StarterPackEngine tabs = {
+     .type = SEARCH_ENGINE_STARTER_PACK_TABS,
+ };
+ 
+-const StarterPackEngine gemini = {
+-    .name_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_GEMINI_NAME,
+-    .keyword_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_GEMINI_KEYWORD,
+-    .favicon_url = nullptr,
+-    .search_url = "https://gemini.google.com/app?q={searchTerms}",
+-    .destination_url = "https://gemini.google.com",
+-    .id = StarterPackId::kGemini,
+-    .type = SEARCH_ENGINE_STARTER_PACK_GEMINI,
+-};
+-
+ const StarterPackEngine page = {
+     .name_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_PAGE_NAME,
+     .keyword_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_PAGE_KEYWORD,
+@@ -77,23 +67,9 @@ const StarterPackEngine page = {
+     .type = SEARCH_ENGINE_STARTER_PACK_PAGE,
+ };
+ 
+-const StarterPackEngine ai_mode = {
+-    .name_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_AI_MODE_NAME,
+-    .keyword_message_id = IDS_SEARCH_ENGINES_STARTER_PACK_AI_MODE_KEYWORD,
+-    .favicon_url = nullptr,
+-    // - `udm=50` triggers AI mode as opposed to traditional search.
+-    // - `aep=48` identifies source of the request as the omnibox as opposed to
+-    //    e.g. the NTP realbox.
+-    .search_url =
+-        "https://www.google.com/"
+-        "search?sourceid=chrome&udm=50&aep=48&q={searchTerms}",
+-    .destination_url = "https://www.google.com",
+-    .id = StarterPackId::kAiMode,
+-    .type = SEARCH_ENGINE_STARTER_PACK_AI_MODE,
+-};
+-
+ const StarterPackEngine* engines[] = {
+-    &bookmarks, &history, &tabs, &gemini, &page, &ai_mode,
++    // kr0m1t3: no @gemini and @aimode shortcuts (Google services).
++    &bookmarks, &history, &tabs, &page,
+ };
+ 
+ int GetDataVersion() {
+--

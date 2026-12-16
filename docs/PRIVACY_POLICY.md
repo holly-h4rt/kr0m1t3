@@ -1,33 +1,33 @@
-# Kromite privacy policy
+# kr0m1t3 privacy policy
 
-Kromite collects no data. It has no account, no analytics, no crash reporting and no installation counter: the
+kr0m1t3 collects no data. It has no account, no analytics, no crash reporting and no installation counter: the
 maintainers never receive anything about you or how you use the browser.
 
-This page lists what Kromite itself connects to, what those services can see, and what stays on your device. Websites
+This page lists what kr0m1t3 itself connects to, what those services can see, and what stays on your device. Websites
 you visit and services you choose (search engine, extensions, filter lists you add) apply their own privacy policies.
 
 ## Connections made by default
 
 | What | Where | When | What the server sees |
 |---|---|---|---|
-| Ad blocker filter lists | `askanen.github.io/kromite/filters/` and, for the Kromite experimental list, `raw.githubusercontent.com` | at most once a day | your IP address and which lists you use |
+| Ad blocker filter lists | `holly-h4rt.github.io/kr0m1t3/filters/` and, for the kr0m1t3 experimental list, `raw.githubusercontent.com` | at most once a day | your IP address and which lists you use |
 | Secure DNS | Quad9, then Digitale Gesellschaft, Control D and AdGuard if the previous one refuses or fails | each time a site name is resolved | your IP address and the site names you resolve |
-| Fonts for the fingerprinting protection (Android) | `askanen.github.io/kromite/components/` | once, about 60 MB | your IP address |
+| Fonts for the fingerprinting protection (Android) | `holly-h4rt.github.io/kr0m1t3/components/` | once, about 60 MB | your IP address |
 
 **Filter lists** are copies of the public lists (EasyList, EasyPrivacy, Fanboy's lists…) that a daily job publishes
-on Kromite's GitHub Pages site, so the list authors' servers don't see you. Downloads carry no cookies and can't be
+on kr0m1t3's GitHub Pages site, so the list authors' servers don't see you. Downloads carry no cookies and can't be
 redirected to another server. Lists you add yourself are downloaded from their own address.
 
 **Secure DNS** uses DNS-over-HTTPS in secure mode: your DNS queries are encrypted and never go to the system or
 plaintext DNS. All four providers are unfiltered. A query goes to the next provider only when the previous one refuses
-or fails, so usually only Quad9 sees it. Kromite sends no background test queries to the providers in secure mode.
+or fails, so usually only Quad9 sees it. kr0m1t3 sends no background test queries to the providers in secure mode.
 You can pick another provider or turn secure DNS off in the settings.
 
 **Fonts**: the font set is the one Cromite publishes, signed by uazo. Once installed, it is not checked again.
 
-GitHub (Microsoft) hosts all of Kromite's downloads and keeps its own logs under the
+GitHub (Microsoft) hosts all of kr0m1t3's downloads and keeps its own logs under the
 [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
-The Kromite maintainers have no access to these logs and run no analytics.
+The kr0m1t3 maintainers have no access to these logs and run no analytics.
 
 Chromium checks whether IPv6 works by opening a UDP socket to RIPE NCC's `k.root-servers.net` (`2001:7fd::1`) instead
 of a Google address; no data is sent. When a page fails with a DNS error, the error page may resolve `www.ripe.net`
@@ -35,8 +35,8 @@ to tell whether you are offline.
 
 ## Connections you can turn on
 
-- **Update check (Android):** off unless you tick it at first start or in About Kromite. Kromite then asks
-  `github.com/askanen/kromite/releases` for the latest version at most every 3 days (an hour later after a failure).
+- **Update check (Android):** off unless you tick it at first start or in About kr0m1t3. kr0m1t3 then asks
+  `github.com/holly-h4rt/kr0m1t3/releases` for the latest version at most every 3 days (an hour later after a failure).
 - **Search suggestions:** off by default. When on, what you type in the address bar is sent to your search engine
   (DuckDuckGo by default), with your IP address and its cookies. Text that looks like a password, a local file name or
   a URL that is normally encrypted is never sent. A single word is always searched, never looked up as a host name.
@@ -44,18 +44,18 @@ to tell whether you are offline.
 - **Extensions:** an extension you install can read and change what you browse, depending on its permissions. Its own
   privacy policy applies.
 
-Kromite offers neither Google nor Microsoft Bing as a search engine. If you add one yourself, its privacy policy
+kr0m1t3 offers neither Google nor Microsoft Bing as a search engine. If you add one yourself, its privacy policy
 applies to your searches.
 
 ## What websites see
 
-Kromite keeps Cromite's protections against fingerprinting and adds its own:
+kr0m1t3 keeps Cromite's protections against fingerprinting and adds its own:
 
 - **Discretion mode** (on by default): websites get English and a random time zone, drawn again at each page load.
 - **Reduced language list:** only the base language you prefer, without region, if Discretion mode is off.
-- **ClearURLs:** tracking parameters are removed from links before they are opened. The rules are built into Kromite,
+- **ClearURLs:** tracking parameters are removed from links before they are opened. The rules are built into kr0m1t3,
   nothing is downloaded.
-- **LocalCDN:** 96 common web libraries are served from copies built into Kromite, so public CDNs don't see the
+- **LocalCDN:** 96 common web libraries are served from copies built into kr0m1t3, so public CDNs don't see the
   pages you visit.
 - **Permissions** (location, camera, microphone, clipboard, Bluetooth, USB, local network…) are blocked by default.
   You can allow them per site.
@@ -76,7 +76,7 @@ Google components are never downloaded or updated. Crashes are recorded only on 
 
 ## Data on your device
 
-By default, Kromite keeps no history, deletes the cache, passwords and form data at startup, and on Android closes
+By default, kr0m1t3 keeps no history, deletes the cache, passwords and form data at startup, and on Android closes
 tabs on exit. You can change these settings.
 
 Browsing data is stored on disk without encryption, as in Chromium; protecting it is left to the operating system.
@@ -86,11 +86,11 @@ The new tab page shows sites built from your own browsing, stored locally and ne
 
 ## Android and Google
 
-Kromite removes the references to Google Play services, Firebase Cloud Messaging, Play In-App Updates and ML Kit, so
+kr0m1t3 removes the references to Google Play services, Firebase Cloud Messaging, Play In-App Updates and ML Kit, so
 it sends no browsing data to Google directly. Android itself may still collect information through its own APIs; an
 alternative Android system reduces that risk.
 
 ## Contact and changes
 
-Questions about this policy go in the [issues](https://github.com/askanen/kromite/issues). Changes are recorded in the
-[history of this file](https://github.com/askanen/kromite/commits/master/docs/PRIVACY_POLICY.md).
+Questions about this policy go in the [issues](https://github.com/holly-h4rt/kr0m1t3/issues). Changes are recorded in the
+[history of this file](https://github.com/holly-h4rt/kr0m1t3/commits/master/docs/PRIVACY_POLICY.md).

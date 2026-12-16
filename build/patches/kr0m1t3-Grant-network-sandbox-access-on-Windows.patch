@@ -1,0 +1,750 @@
+From: askanen <hello@askanen.ch>
+Date: Sun, 13 Dec 2026 02:10:55 +0000
+Subject: Grant network sandbox access on Windows
+
+Cromite enables the network service sandbox on Windows
+(kNetworkServiceSandbox in sandbox/policy/features.cc). It runs the
+network service in an AppContainer, and the sandbox only launches such a
+process if chrome.exe grants read and execute access to the
+lpacChromeInstallFiles capability
+(SandboxWin::AddAppContainerProfileToConfig()). The Chromium installer
+grants it, with chromeInstallFiles, on the install directory
+(installer::ConfigureAppContainerSandbox()). The zip build of kr0m1t3 has
+no installer: the launch fails, SystemNetworkContextManager records the
+failure and restarts the network service without sandbox, at every
+startup since kPersistFailedLaunchState is disabled. chrome://sandbox
+shows "Network Service: Not Sandboxed".
+
+- At startup, ChromeBrowserMainPartsWin::PreCreateThreads() grants both
+  capabilities FILE_GENERIC_READ | FILE_GENERIC_EXECUTE on the directory
+  of chrome.exe, inherited by files and subdirectories, with the call of
+  the installer (base::win::GrantAccessToPath()). No child process can be
+  launched before: the process launcher runs on the ThreadPool, which
+  runs no task before BrowserMainLoop::CreateThreads(), the next startup
+  step.
+- Only when missing: the DACLs of the directory, of chrome.exe and of
+  chrome.dll are read at every startup (base::win::HasAccessToPath()),
+  and the DACL of the directory is written only if an ACE is missing, for
+  example after an update moved into the directory (a moved file keeps
+  its DACL). An ACE that is already there is merged, not duplicated.
+- Only on a directory dedicated to the browser: nothing is changed if the
+  real directory (links resolved) is the root of a drive, is on a network
+  drive, or is or contains the user data, the disk cache or a folder of
+  the user or of Windows (home, Desktop, Documents, Downloads, OneDrive,
+  temp, AppData, ProgramData, Program Files, Windows). A portable layout
+  with the user data next to chrome.exe is left as is, so that the
+  sandboxes cannot read the profile. Chromium itself grants the network
+  service access to its data in the profile, with another capability
+  (MaybeGrantAccessToDataPath()).
+- On failure (no WRITE_DAC access, no ACL, a file with inheritance
+  disabled), nothing else is done and it is only logged (DLOG, VLOG): the
+  network service runs unsandboxed, as before.
+- Only where the network service sandbox is supported (not ARM64,
+  Windows 10 20H1 or later). Nothing changes on Linux, Android and macOS:
+  the code is in chrome/browser/win and the flag is Windows only.
+- The SIDs are copied from installer::GetInstallFilesCapabilitySids(): the
+  browser does not depend on //chrome/installer/setup.
+- Flag: kr0m1t3-grant-network-sandbox-access in chrome://flags
+  (features::kKr0m1t3GrantNetworkSandboxAccess, enabled by default).
+  Disabled, the directory is not changed, and an access already granted
+  is kept.
+- Tests: Kr0m1t3InstallDirAccessTest in unit_tests (same DACL as the
+  installer test, nothing written the second time, file moved into the
+  directory, file with inheritance disabled, missing directory, SIDs
+  equal to those the sandbox derives from the capability names, checks
+  of the directory).
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/BUILD.gn                       |   1 +
+ chrome/browser/chrome_browser_main_win.cc     |  14 +
+ chrome/browser/win/BUILD.gn                   |  18 ++
+ .../win/kr0m1t3_install_dir_access_win.cc     | 248 ++++++++++++++++++
+ .../win/kr0m1t3_install_dir_access_win.h      |  79 ++++++
+ ...kr0m1t3_install_dir_access_win_unittest.cc | 188 +++++++++++++
+ ...rant-network-sandbox-access-on-Windows.inc |  21 ++
+ ...rant-network-sandbox-access-on-Windows.inc |   8 +
+ ...rant-network-sandbox-access-on-Windows.inc |   9 +
+ 9 files changed, 586 insertions(+)
+ create mode 100644 chrome/browser/win/kr0m1t3_install_dir_access_win.cc
+ create mode 100644 chrome/browser/win/kr0m1t3_install_dir_access_win.h
+ create mode 100644 chrome/browser/win/kr0m1t3_install_dir_access_win_unittest.cc
+ create mode 100644 cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+ create mode 100644 cromite_flags/chrome/browser/browser_features_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+ create mode 100644 cromite_flags/chrome/browser/browser_features_h/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1786,6 +1786,7 @@ source_set("core") {
+       "//chrome/browser/win",
+       "//chrome/browser/win:chrome_process_finder",
+       "//chrome/browser/win:cloud_synced_folder_checker",
++      "//chrome/browser/win:kr0m1t3_install_dir_access",
+       "//chrome/browser/win:registry_watcher",
+       "//chrome/browser/win/conflicts:module_info",
+       "//chrome/browser/win/direct_launch",
+diff --git a/chrome/browser/chrome_browser_main_win.cc b/chrome/browser/chrome_browser_main_win.cc
+--- a/chrome/browser/chrome_browser_main_win.cc
++++ b/chrome/browser/chrome_browser_main_win.cc
+@@ -85,6 +85,7 @@
+ #include "chrome/browser/win/conflicts/module_database.h"
+ #include "chrome/browser/win/conflicts/module_event_sink_impl.h"
+ #include "chrome/browser/win/isolated_browser/isolated_browser_support.h"
++#include "chrome/browser/win/kr0m1t3_install_dir_access_win.h"
+ #include "chrome/browser/win/remove_app_compat_entries.h"
+ #include "chrome/browser/win/util_win_service.h"
+ #include "chrome/common/channel_info.h"
+@@ -690,6 +691,19 @@ int ChromeBrowserMainPartsWin::PreCreateThreads() {
+   MaybeLoadAllImportsForCoreDlls(
+       features::EagerlyResolveCoreDllsImportsTiming::kPreCreateThreads);
+ 
++  // kr0m1t3: the zip build has no installer to grant the AppContainer
++  // sandboxes access to the directory of chrome.exe, so the network service
++  // would be launched unsandboxed. Grant it here, before the first child
++  // process launch: the launches run on the ThreadPool, which runs no task
++  // before BrowserMainLoop::CreateThreads(), the startup step after this one.
++  if (base::FeatureList::IsEnabled(
++          features::kKr0m1t3GrantNetworkSandboxAccess)) {
++    TRACE_EVENT0("startup",
++                 "ChromeBrowserMainPartsWin::PreCreateThreads:"
++                 "Kr0m1t3InstallDirAccess");
++    install_dir_access::MaybeGrantAccessToInstallDirectory();
++  }
++
+   // Set crash keys containing the registry values used to determine Chrome's
+   // update channel at process startup; see https://crbug.com/41235563.
+   const auto& details = install_static::InstallDetails::Get();
+diff --git a/chrome/browser/win/BUILD.gn b/chrome/browser/win/BUILD.gn
+--- a/chrome/browser/win/BUILD.gn
++++ b/chrome/browser/win/BUILD.gn
+@@ -167,6 +167,21 @@ source_set("cloud_synced_folder_checker") {
+   ]
+ }
+ 
++# kr0m1t3: grants the AppContainer sandboxes access to the directory of
++# chrome.exe when the installer did not
++# (kr0m1t3-Grant-network-sandbox-access-on-Windows).
++source_set("kr0m1t3_install_dir_access") {
++  sources = [
++    "kr0m1t3_install_dir_access_win.cc",
++    "kr0m1t3_install_dir_access_win.h",
++  ]
++  deps = [
++    "//base",
++    "//chrome/common:constants",
++    "//sandbox/policy",
++  ]
++}
++
+ source_set("registry_watcher") {
+   sources = [
+     "registry_watcher.cc",
+@@ -188,6 +203,7 @@ source_set("unit_tests") {
+     "chrome_elf_init_unittest.cc",
+     "jumplist_file_util_unittest.cc",
+     "jumplist_update_util_unittest.cc",
++    "kr0m1t3_install_dir_access_win_unittest.cc",
+     "registry_watcher_unittest.cc",
+     "remove_app_compat_entries_unittest.cc",
+     "storage_durability_unittest.cc",
+@@ -199,6 +215,7 @@ source_set("unit_tests") {
+   deps = [
+     ":impl",
+     ":jumplist",
++    ":kr0m1t3_install_dir_access",
+     ":registry_watcher",
+     "//base",
+     "//base/test:test_support",
+@@ -216,6 +233,7 @@ source_set("unit_tests") {
+     "//components/version_info",
+     "//content/test:test_support",
+     "//mojo/public/cpp/bindings",
++    "//sandbox/policy",
+     "//testing/gmock",
+     "//testing/gtest",
+     "//ui/gfx/geometry",
+diff --git a/chrome/browser/win/kr0m1t3_install_dir_access_win.cc b/chrome/browser/win/kr0m1t3_install_dir_access_win.cc
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/win/kr0m1t3_install_dir_access_win.cc
+@@ -0,0 +1,248 @@
++// Copyright 2026 The kr0m1t3 Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "chrome/browser/win/kr0m1t3_install_dir_access_win.h"
++
++#include <windows.h>
++
++#include <array>
++#include <string>
++#include <string_view>
++
++#include "base/base_paths.h"
++#include "base/base_paths_win.h"
++#include "base/command_line.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/logging.h"
++#include "base/path_service.h"
++#include "base/win/security_util.h"
++#include "base/win/sid.h"
++#include "chrome/common/chrome_paths.h"
++#include "chrome/common/chrome_paths_internal.h"
++#include "chrome/common/chrome_switches.h"
++#include "sandbox/policy/features.h"
++
++namespace install_dir_access {
++
++namespace {
++
++// Same rights and inheritance as installer::ConfigureAppContainerSandbox().
++constexpr DWORD kAccessMask = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
++constexpr DWORD kInheritance = CONTAINER_INHERIT_ACE | OBJECT_INHERIT_ACE;
++
++// `path` with its symbolic links and junctions resolved, or `path` itself if
++// it cannot be resolved (it does not exist, for example).
++base::FilePath ResolveOrKeep(const base::FilePath& path) {
++  base::FilePath real_path;
++  return base::NormalizeFilePath(path, &real_path) ? real_path : path;
++}
++
++// True if `path` is on a network drive or share, or on a volume that cannot be
++// determined.
++bool IsOnRemoteOrUnknownVolume(const base::FilePath& path) {
++  std::array<wchar_t, MAX_PATH + 1> volume = {};
++  if (!::GetVolumePathNameW(path.value().c_str(), volume.data(),
++                            static_cast<DWORD>(volume.size()))) {
++    return true;
++  }
++  return ::GetDriveTypeW(volume.data()) == DRIVE_REMOTE;
++}
++
++// Directories that must neither receive the ACEs nor be inside the directory
++// that receives them, with their links resolved: the user data (the network
++// service gets access to its own data through another capability, see
++// MaybeGrantAccessToDataPath() in content/browser/network_sandbox.cc), the disk
++// cache, and the folders of the user or of the system where chrome.exe could
++// have been extracted next to other files.
++std::vector<base::FilePath> GetProtectedDirectories() {
++  static constexpr int kKeys[] = {
++      chrome::DIR_USER_DATA,      base::DIR_HOME,
++      base::DIR_USER_DESKTOP,     base::DIR_COMMON_DESKTOP,
++      base::DIR_ONE_DRIVE,        base::DIR_TEMP,
++      base::DIR_LOCAL_APP_DATA,   base::DIR_ROAMING_APP_DATA,
++      base::DIR_COMMON_APP_DATA,  base::DIR_PROGRAM_FILES,
++      base::DIR_PROGRAM_FILESX86, base::DIR_PROGRAM_FILES6432,
++      base::DIR_WINDOWS,
++  };
++  std::vector<base::FilePath> dirs;
++  for (int key : kKeys) {
++    base::FilePath dir;
++    if (base::PathService::Get(key, &dir)) {
++      dirs.push_back(dir);
++    }
++  }
++  // Not through PathService: chrome::DIR_USER_DOCUMENTS creates the directory.
++  base::FilePath documents;
++  if (chrome::GetUserDocumentsDirectory(&documents)) {
++    dirs.push_back(documents);
++  }
++  base::FilePath downloads;
++  if (chrome::GetUserDownloadsDirectory(&downloads)) {
++    dirs.push_back(downloads);
++  }
++  const base::CommandLine& command_line =
++      *base::CommandLine::ForCurrentProcess();
++  if (command_line.HasSwitch(switches::kDiskCacheDir)) {
++    dirs.push_back(command_line.GetSwitchValuePath(switches::kDiskCacheDir));
++  }
++  for (base::FilePath& dir : dirs) {
++    dir = ResolveOrKeep(dir);
++  }
++  return dirs;
++}
++
++}  // namespace
++
++std::optional<std::vector<base::win::Sid>> GetInstallFilesCapabilitySids() {
++  // Copied from installer::GetInstallFilesCapabilitySids() in
++  // chrome/installer/setup/configure_app_container_sandbox.cc. These are the
++  // SIDs derived from the capability names kChromeInstallFiles and
++  // kLpacChromeInstallFiles of sandbox/policy/win/lpac_capability.h, which the
++  // sandbox gives to the AppContainer processes.
++  static constexpr std::wstring_view kChromeInstallFilesCapabilitySid(
++      L"S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-"
++      L"316187997-3786583170-1043257646");
++  static constexpr std::wstring_view kLpacChromeInstallFilesCapabilitySid(
++      L"S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-"
++      L"4240214049-4028510897-3317428798");
++
++  return base::win::Sid::FromSddlStringVector(
++      {std::wstring(kChromeInstallFilesCapabilitySid),
++       std::wstring(kLpacChromeInstallFilesCapabilitySid)});
++}
++
++bool HasAccess(const base::FilePath& dir,
++               base::span<const base::FilePath> files) {
++  const std::optional<std::vector<base::win::Sid>> sids =
++      GetInstallFilesCapabilitySids();
++  if (!sids) {
++    return false;
++  }
++  // An allowed ACE for each SID with at least these rights, and object and
++  // container inheritance on the directory. A null DACL (no ACL on the file
++  // system) counts as access.
++  if (!base::win::HasAccessToPath(dir, *sids, kAccessMask, kInheritance)) {
++    return false;
++  }
++  for (const base::FilePath& file : files) {
++    if (!base::win::HasAccessToPath(file, *sids, kAccessMask,
++                                    /*inheritance=*/0)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++Result EnsureAccess(const base::FilePath& dir,
++                    base::span<const base::FilePath> files) {
++  if (HasAccess(dir, files)) {
++    return Result::kAlreadyGranted;
++  }
++  const std::optional<std::vector<base::win::Sid>> sids =
++      GetInstallFilesCapabilitySids();
++  // Same call as installer::ConfigureAppContainerSandbox(). The ACEs are added
++  // to the DACL read from `dir` (an ACE that is already there is merged, not
++  // duplicated), and the DACL is written with SetNamedSecurityInfo(), which
++  // propagates the inheritable ACEs to the files and subdirectories that
++  // inherit from `dir`, among them files moved into it.
++  if (!sids ||
++      !base::win::GrantAccessToPath(dir, *sids, kAccessMask, kInheritance,
++                                    /*recursive=*/true)) {
++    DPLOG(WARNING) << "Could not grant the AppContainer sandboxes access to "
++                   << dir;
++    return Result::kFailed;
++  }
++  if (!HasAccess(dir, files)) {
++    DLOG(WARNING) << "A file of " << dir
++                  << " does not inherit the access of the AppContainer "
++                     "sandboxes (inheritance disabled)";
++    return Result::kFailed;
++  }
++  return Result::kGranted;
++}
++
++bool IsSameOrParent(const base::FilePath& parent, const base::FilePath& child) {
++  const std::vector<base::FilePath::StringType> parent_parts =
++      parent.StripTrailingSeparators().GetComponents();
++  const std::vector<base::FilePath::StringType> child_parts =
++      child.StripTrailingSeparators().GetComponents();
++  if (parent_parts.empty() || parent_parts.size() > child_parts.size()) {
++    return false;
++  }
++  for (size_t i = 0; i < parent_parts.size(); ++i) {
++    if (!base::FilePath::CompareEqualIgnoreCase(parent_parts[i],
++                                                child_parts[i])) {
++      return false;
++    }
++  }
++  return true;
++}
++
++bool IsDedicatedDirectory(const base::FilePath& dir,
++                          base::span<const base::FilePath> protected_dirs) {
++  if (!dir.IsAbsolute() || dir.DirName() == dir) {
++    return false;
++  }
++  for (const base::FilePath& protected_dir : protected_dirs) {
++    if (!protected_dir.empty() && IsSameOrParent(dir, protected_dir)) {
++      return false;
++    }
++  }
++  return true;
++}
++
++void MaybeGrantAccessToInstallDirectory() {
++  // Without network service sandbox (ARM64, Windows 10 before 20H1), keep the
++  // behavior of Chromium.
++  if (!sandbox::policy::features::IsNetworkSandboxSupported()) {
++    return;
++  }
++
++  base::FilePath exe_path;
++  base::FilePath module_path;
++  if (!base::PathService::Get(base::FILE_EXE, &exe_path) ||
++      !base::PathService::Get(base::FILE_MODULE, &module_path)) {
++    return;
++  }
++  const base::FilePath exe_dir = exe_path.DirName();
++
++  // chrome.exe is the file that the sandbox checks before it launches a process
++  // in an AppContainer (SandboxWin::AddAppContainerProfileToConfig()), and the
++  // child processes load chrome.dll (FILE_MODULE): next to chrome.exe in the
++  // zip build, in a version subdirectory once installed.
++  std::vector<base::FilePath> files = {exe_path};
++  if (IsSameOrParent(exe_dir, module_path.DirName())) {
++    files.push_back(module_path);
++  }
++
++  // At every startup: a few reads of a DACL, nothing written.
++  if (HasAccess(exe_dir, files)) {
++    return;
++  }
++
++  // The checks apply to the real directory, with the links of the path
++  // resolved: it is the one whose DACL is written.
++  base::FilePath real_dir;
++  if (!base::NormalizeFilePath(exe_dir, &real_dir)) {
++    VLOG(1) << "Install directory not resolved, unchanged: " << exe_dir;
++    return;
++  }
++  if (IsOnRemoteOrUnknownVolume(real_dir)) {
++    VLOG(1) << "Install directory on a network drive, unchanged: " << real_dir;
++    return;
++  }
++  const std::vector<base::FilePath> protected_dirs = GetProtectedDirectories();
++  if (!IsDedicatedDirectory(real_dir, protected_dirs)) {
++    VLOG(1) << "Install directory not dedicated to the browser, unchanged: "
++            << real_dir;
++    return;
++  }
++  // On failure (logged), the network service falls back to running without
++  // sandbox, as before.
++  if (EnsureAccess(real_dir, files) == Result::kGranted) {
++    VLOG(1) << "AppContainer sandboxes granted access to " << real_dir;
++  }
++}
++
++}  // namespace install_dir_access
+diff --git a/chrome/browser/win/kr0m1t3_install_dir_access_win.h b/chrome/browser/win/kr0m1t3_install_dir_access_win.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/win/kr0m1t3_install_dir_access_win.h
+@@ -0,0 +1,79 @@
++// Copyright 2026 The kr0m1t3 Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++// kr0m1t3: the AppContainer sandboxes of Windows, among them the network
++// service sandbox, can only launch a process if the directory of chrome.exe
++// grants read and execute access to the chromeInstallFiles and
++// lpacChromeInstallFiles capabilities. The installer grants it
++// (installer::ConfigureAppContainerSandbox()). The zip build has no installer,
++// so the browser grants it at startup when it is missing
++// (kr0m1t3-Grant-network-sandbox-access-on-Windows).
++
++#ifndef CHROME_BROWSER_WIN_KR0M1T3_INSTALL_DIR_ACCESS_WIN_H_
++#define CHROME_BROWSER_WIN_KR0M1T3_INSTALL_DIR_ACCESS_WIN_H_
++
++#include <optional>
++#include <vector>
++
++#include "base/containers/span.h"
++
++namespace base {
++class FilePath;
++namespace win {
++class Sid;
++}  // namespace win
++}  // namespace base
++
++namespace install_dir_access {
++
++enum class Result {
++  // Nothing was missing: the DACL was not written.
++  kAlreadyGranted,
++  // An ACE was missing and the DACL of the directory has been written.
++  kGranted,
++  // The DACL could not be read or written (no WRITE_DAC access, no ACL on the
++  // file system...), or a checked file still lacks the access because it does
++  // not inherit the ACEs of the directory. Nothing else is done.
++  kFailed,
++};
++
++// Returns the SIDs of the chromeInstallFiles and lpacChromeInstallFiles
++// capabilities, or std::nullopt on error. Same SIDs as
++// installer::GetInstallFilesCapabilitySids(), copied because the browser does
++// not depend on //chrome/installer/setup.
++std::optional<std::vector<base::win::Sid>> GetInstallFilesCapabilitySids();
++
++// Returns true if `dir` grants both capabilities read and execute access,
++// inherited by its files and subdirectories, and if every file of `files`
++// grants it too: a file moved into `dir` keeps the DACL of its former
++// directory. Blocking.
++bool HasAccess(const base::FilePath& dir,
++               base::span<const base::FilePath> files);
++
++// If HasAccess() is false, grants both capabilities FILE_GENERIC_READ |
++// FILE_GENERIC_EXECUTE on `dir`, inherited by files and subdirectories and
++// propagated to the existing ones, exactly as
++// installer::ConfigureAppContainerSandbox() does. Blocking.
++Result EnsureAccess(const base::FilePath& dir,
++                    base::span<const base::FilePath> files);
++
++// Returns true if `parent` is `child` or one of its ancestors, ignoring case.
++bool IsSameOrParent(const base::FilePath& parent, const base::FilePath& child);
++
++// Returns true if `dir` may receive the ACEs: an absolute path, not the root of
++// a drive, that neither is nor contains any of `protected_dirs`.
++bool IsDedicatedDirectory(const base::FilePath& dir,
++                          base::span<const base::FilePath> protected_dirs);
++
++// Called by ChromeBrowserMainPartsWin::PreCreateThreads(), before any child
++// process can be launched. Grants the access to the directory of chrome.exe if
++// it is missing, the network service sandbox is supported, and the directory
++// is dedicated to the browser: it does not contain the user data, it is not a
++// folder of the user or of the system, nor the root of a drive, nor on a
++// network drive. Only logs (DLOG, VLOG) when nothing is done or on failure: the
++// network service then runs unsandboxed, as without this code.
++void MaybeGrantAccessToInstallDirectory();
++
++}  // namespace install_dir_access
++
++#endif  // CHROME_BROWSER_WIN_KR0M1T3_INSTALL_DIR_ACCESS_WIN_H_
+diff --git a/chrome/browser/win/kr0m1t3_install_dir_access_win_unittest.cc b/chrome/browser/win/kr0m1t3_install_dir_access_win_unittest.cc
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/win/kr0m1t3_install_dir_access_win_unittest.cc
+@@ -0,0 +1,188 @@
++// Copyright 2026 The kr0m1t3 Authors
++// Use of this source code is governed by a GPL-2.0-or-later license.
++
++#include "chrome/browser/win/kr0m1t3_install_dir_access_win.h"
++
++#include <windows.h>
++
++#include <optional>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
++#include "base/test/test_file_util.h"
++#include "base/win/security_util.h"
++#include "base/win/sid.h"
++#include "sandbox/policy/win/lpac_capability.h"
++#include "testing/gtest/include/gtest/gtest.h"
++
++namespace install_dir_access {
++
++namespace {
++
++// DACL of the directory before and after, as in
++// chrome/installer/setup/configure_app_container_sandbox_unittest.cc: the
++// result must be the one of the installer.
++constexpr wchar_t kBaseDirDacl[] = L"D:P(A;OICI;FA;;;WD)";
++constexpr wchar_t kConfiguredDirDacl[] =
++    L"D:PAI(A;OICI;0x1200a9;;;S-1-15-3-1024-3424233489-972189580-2057154623-"
++    L"747635277-1604371224-316187997-3786583170-1043257646)(A;OICI;0x1200a9;;;"
++    L"S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-"
++    L"4240214049-4028510897-3317428798)(A;OICI;FA;;;WD)";
++
++bool FileHasAccess(const base::FilePath& file) {
++  const std::optional<std::vector<base::win::Sid>> sids =
++      GetInstallFilesCapabilitySids();
++  return sids && base::win::HasAccessToPath(
++                     file, *sids, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE,
++                     /*inheritance=*/0);
++}
++
++}  // namespace
++
++// The SIDs copied from the installer are those that the sandbox derives from
++// the capability names it gives to the AppContainer processes.
++TEST(Kr0m1t3InstallDirAccessTest, SidsMatchSandboxCapabilities) {
++  const std::optional<std::vector<base::win::Sid>> sids =
++      GetInstallFilesCapabilitySids();
++  ASSERT_TRUE(sids);
++  ASSERT_EQ(sids->size(), 2u);
++  EXPECT_TRUE(sids->at(0) == base::win::Sid::FromNamedCapability(
++                                 sandbox::policy::kChromeInstallFiles));
++  EXPECT_TRUE(sids->at(1) == base::win::Sid::FromNamedCapability(
++                                 sandbox::policy::kLpacChromeInstallFiles));
++}
++
++TEST(Kr0m1t3InstallDirAccessTest, GrantsLikeInstallerThenDoesNothing) {
++  base::ScopedTempDir temp_dir;
++  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
++  const base::FilePath dir = temp_dir.GetPath().Append(L"kr0m1t3");
++  ASSERT_TRUE(base::CreateWithDacl(dir, kBaseDirDacl, /*directory=*/true));
++  const base::FilePath exe = dir.Append(L"chrome.exe");
++  ASSERT_TRUE(base::WriteFile(exe, "MZ"));
++  const base::FilePath locales = dir.Append(L"locales");
++  ASSERT_TRUE(base::CreateDirectory(locales));
++  const base::FilePath pak = locales.Append(L"fr.pak");
++  ASSERT_TRUE(base::WriteFile(pak, "pak"));
++  const std::vector<base::FilePath> files = {exe};
++
++  EXPECT_FALSE(HasAccess(dir, files));
++  EXPECT_FALSE(FileHasAccess(exe));
++
++  EXPECT_EQ(EnsureAccess(dir, files), Result::kGranted);
++  EXPECT_EQ(kConfiguredDirDacl, base::GetFileDacl(dir));
++  EXPECT_TRUE(HasAccess(dir, files));
++  // Propagated to the existing files and subdirectories, inherited by the new
++  // files.
++  EXPECT_TRUE(FileHasAccess(exe));
++  EXPECT_TRUE(FileHasAccess(pak));
++  const base::FilePath dll = dir.Append(L"chrome.dll");
++  ASSERT_TRUE(base::WriteFile(dll, "MZ"));
++  EXPECT_TRUE(FileHasAccess(dll));
++
++  // Next startups: nothing to write, the DACL stays the same.
++  EXPECT_EQ(EnsureAccess(dir, files), Result::kAlreadyGranted);
++  EXPECT_EQ(kConfiguredDirDacl, base::GetFileDacl(dir));
++}
++
++// A file moved from another directory of the same volume (an update copied by
++// hand, for example) keeps the DACL of that directory, without the ACEs.
++TEST(Kr0m1t3InstallDirAccessTest, FixesFileMovedIntoDirectory) {
++  base::ScopedTempDir temp_dir;
++  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
++  const base::FilePath dir = temp_dir.GetPath().Append(L"kr0m1t3");
++  ASSERT_TRUE(base::CreateWithDacl(dir, kBaseDirDacl, /*directory=*/true));
++  const base::FilePath exe = dir.Append(L"chrome.exe");
++  ASSERT_TRUE(base::WriteFile(exe, "MZ"));
++  const std::vector<base::FilePath> exe_only = {exe};
++  ASSERT_EQ(EnsureAccess(dir, exe_only), Result::kGranted);
++
++  const base::FilePath update_dir = temp_dir.GetPath().Append(L"update");
++  ASSERT_TRUE(
++      base::CreateWithDacl(update_dir, kBaseDirDacl, /*directory=*/true));
++  const base::FilePath new_dll = update_dir.Append(L"chrome.dll");
++  ASSERT_TRUE(base::WriteFile(new_dll, "MZ"));
++  const base::FilePath dll = dir.Append(L"chrome.dll");
++  ASSERT_TRUE(base::Move(new_dll, dll));
++  ASSERT_FALSE(FileHasAccess(dll));
++
++  const std::vector<base::FilePath> files = {exe, dll};
++  EXPECT_FALSE(HasAccess(dir, files));
++  EXPECT_EQ(EnsureAccess(dir, files), Result::kGranted);
++  EXPECT_TRUE(FileHasAccess(dll));
++  // The ACEs are merged with those already there, not duplicated.
++  EXPECT_EQ(kConfiguredDirDacl, base::GetFileDacl(dir));
++  EXPECT_EQ(EnsureAccess(dir, files), Result::kAlreadyGranted);
++}
++
++TEST(Kr0m1t3InstallDirAccessTest, FailsWhenFileDoesNotInherit) {
++  base::ScopedTempDir temp_dir;
++  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
++  const base::FilePath dir = temp_dir.GetPath().Append(L"kr0m1t3");
++  ASSERT_TRUE(base::CreateWithDacl(dir, kBaseDirDacl, /*directory=*/true));
++  const base::FilePath exe = dir.Append(L"chrome.exe");
++  ASSERT_TRUE(
++      base::CreateWithDacl(exe, L"D:P(A;;FA;;;WD)", /*directory=*/false));
++  const std::vector<base::FilePath> files = {exe};
++
++  EXPECT_EQ(EnsureAccess(dir, files), Result::kFailed);
++  EXPECT_FALSE(FileHasAccess(exe));
++}
++
++TEST(Kr0m1t3InstallDirAccessTest, FailsWithoutDirectory) {
++  base::ScopedTempDir temp_dir;
++  ASSERT_TRUE(temp_dir.CreateUniqueTempDir());
++  const base::FilePath missing = temp_dir.GetPath().Append(L"missing");
++  const std::vector<base::FilePath> no_files;
++
++  EXPECT_EQ(EnsureAccess(missing, no_files), Result::kFailed);
++  EXPECT_FALSE(base::PathExists(missing));
++}
++
++TEST(Kr0m1t3InstallDirAccessTest, IsSameOrParent) {
++  const base::FilePath downloads(L"C:\\Users\\u\\Downloads");
++  EXPECT_TRUE(IsSameOrParent(downloads, downloads));
++  EXPECT_TRUE(IsSameOrParent(
++      downloads, base::FilePath(L"c:\\users\\U\\").Append(L"DOWNLOADS")));
++  EXPECT_TRUE(IsSameOrParent(base::FilePath(L"C:\\Users"), downloads));
++  EXPECT_TRUE(IsSameOrParent(base::FilePath(L"C:\\"), downloads));
++  EXPECT_FALSE(IsSameOrParent(downloads, base::FilePath(L"C:\\Users")));
++  EXPECT_FALSE(
++      IsSameOrParent(downloads, base::FilePath(L"C:\\Users\\u\\Downloads2")));
++  EXPECT_FALSE(IsSameOrParent(base::FilePath(), downloads));
++}
++
++TEST(Kr0m1t3InstallDirAccessTest, IsDedicatedDirectory) {
++  const base::FilePath protected_dirs[] = {
++      base::FilePath(L"C:\\Users\\u\\AppData\\Local\\kr0m1t3\\User Data"),
++      base::FilePath(L"C:\\Users\\u\\Downloads"),
++      base::FilePath(L"C:\\Users\\u"),
++  };
++
++  EXPECT_TRUE(IsDedicatedDirectory(
++      base::FilePath(L"C:\\Users\\u\\Downloads\\kr0m1t3-win"), protected_dirs));
++  EXPECT_TRUE(IsDedicatedDirectory(base::FilePath(L"D:\\Apps\\kr0m1t3"),
++                                   protected_dirs));
++
++  // Folder of the user, or a folder that contains one.
++  EXPECT_FALSE(IsDedicatedDirectory(base::FilePath(L"c:\\users\\U\\downloads"),
++                                    protected_dirs));
++  EXPECT_FALSE(
++      IsDedicatedDirectory(base::FilePath(L"C:\\Users\\u"), protected_dirs));
++  EXPECT_FALSE(
++      IsDedicatedDirectory(base::FilePath(L"C:\\Users"), protected_dirs));
++  // Root of a drive, relative path.
++  EXPECT_FALSE(IsDedicatedDirectory(base::FilePath(L"D:\\"), protected_dirs));
++  EXPECT_FALSE(
++      IsDedicatedDirectory(base::FilePath(L"kr0m1t3"), protected_dirs));
++
++  // Portable use: the user data is inside the directory of chrome.exe.
++  const base::FilePath portable_dirs[] = {
++      base::FilePath(L"D:\\kr0m1t3\\User Data"),
++  };
++  EXPECT_FALSE(
++      IsDedicatedDirectory(base::FilePath(L"D:\\kr0m1t3"), portable_dirs));
++}
++
++}  // namespace install_dir_access
+diff --git a/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc b/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/about_flags_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+@@ -0,0 +1,21 @@
++#ifdef FLAG_SECTION
++
++#if BUILDFLAG(IS_WIN)
++
++    {"kr0m1t3-grant-network-sandbox-access",
++     "Grant the sandboxes access to the kr0m1t3 folder",
++     "At startup, if the folder of chrome.exe does not let the sandboxed "
++     "processes read and run the files of kr0m1t3, kr0m1t3 grants them this "
++     "access, as the Chromium installer does (read and execute for the "
++     "chromeInstallFiles and lpacChromeInstallFiles capabilities). Without "
++     "it, the network service cannot start in its sandbox and runs without "
++     "one (see chrome://sandbox). Nothing is changed if the folder holds the "
++     "user data, is a folder of the user or of Windows, the root of a drive, "
++     "or is on a network drive. Disabled: the folder is not changed, and an "
++     "access already granted is kept.",
++     kOsWin,
++     FEATURE_VALUE_TYPE(features::kKr0m1t3GrantNetworkSandboxAccess)},
++
++#endif  // BUILDFLAG(IS_WIN)
++
++#endif  // FLAG_SECTION
+diff --git a/cromite_flags/chrome/browser/browser_features_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc b/cromite_flags/chrome/browser/browser_features_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_cc/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+@@ -0,0 +1,8 @@
++#if BUILDFLAG(IS_WIN)
++
++// kr0m1t3-Grant-network-sandbox-access-on-Windows. BASE_FEATURE, not
++// CROMITE_FEATURE: "Default" in chrome://flags is the default state, enabled.
++BASE_FEATURE(kKr0m1t3GrantNetworkSandboxAccess,
++             base::FEATURE_ENABLED_BY_DEFAULT);
++
++#endif  // BUILDFLAG(IS_WIN)
+diff --git a/cromite_flags/chrome/browser/browser_features_h/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc b/cromite_flags/chrome/browser/browser_features_h/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+new file mode 100644
+--- /dev/null
++++ b/cromite_flags/chrome/browser/browser_features_h/kr0m1t3-Grant-network-sandbox-access-on-Windows.inc
+@@ -0,0 +1,9 @@
++#if BUILDFLAG(IS_WIN)
++
++// kr0m1t3-Grant-network-sandbox-access-on-Windows: at startup, grants the
++// AppContainer sandboxes (among them the network service sandbox) read and
++// execute access to the directory of chrome.exe when it is missing, as the
++// installer does. See chrome/browser/win/kr0m1t3_install_dir_access_win.h.
++BASE_DECLARE_FEATURE(kKr0m1t3GrantNetworkSandboxAccess);
++
++#endif  // BUILDFLAG(IS_WIN)
+--
