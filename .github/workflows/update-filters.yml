@@ -82,18 +82,18 @@ jobs:
           done < main/tools/filters/filters-sources.txt
 
       # -------------------------------
-      # Kromite experimental filters: served from this mirror like the other
+      # kr0m1t3 experimental filters: served from this mirror like the other
       # lists (privileged list: its snippets run in pages).
       # -------------------------------
-      - name: Copy the Kromite experimental filters
+      - name: Copy the kr0m1t3 experimental filters
         run: |
           src=main/tools/filters/experimental-cromite-filters.txt
           if head -1 "$src" | grep -q '^\[Adblock Plus'; then
-            cp "$src" main/out/filters/kromite-experimental.txt
+            cp "$src" main/out/filters/kr0m1t3-experimental.txt
           else
             echo "::warning::$src has no [Adblock Plus] header (previous copy kept)"
-            echo kromite-experimental.txt >> failed.txt
-            [ -s pages/filters/kromite-experimental.txt ] && cp pages/filters/kromite-experimental.txt main/out/filters/
+            echo kr0m1t3-experimental.txt >> failed.txt
+            [ -s pages/filters/kr0m1t3-experimental.txt ] && cp pages/filters/kr0m1t3-experimental.txt main/out/filters/
           fi
 
       # -------------------------------

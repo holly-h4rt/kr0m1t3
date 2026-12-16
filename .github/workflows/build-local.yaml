@@ -1,10 +1,13 @@
-name: Build Kromite (maintainer's machine)
+name: Build kr0m1t3 (maintainer's machine)
 
-# Builds Kromite on the maintainer's own machine, through a self-hosted runner
-# (label kromite-local) that is only started by hand when a build is wanted.
+# Builds kr0m1t3 on the maintainer's own machine, through a self-hosted runner
+# (label kr0m1t3-local, renamed from kromite-local: relabel the runner before
+# the next run) that is only started by hand when a build is wanted.
 # The build environment (Chromium 159 source tree, toolchains, build
 # containers) lives on that machine, outside this repository: the runner
-# provides the build script through the KROMITE_CI_BUILD variable.
+# provides the build script through the KR0M1T3_CI_BUILD variable, and the
+# older KROMITE_CI_BUILD name is still read so that runners not yet updated
+# keep working.
 #
 # Safety, since this is a public repository:
 # - this workflow can only be started by hand (workflow_dispatch), by the
@@ -22,13 +25,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: kromite-local-build
+  group: kr0m1t3-local-build
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.repository == 'askanen/kromite' && github.actor == 'askanen'
-    runs-on: kromite-local
+    if: github.repository == 'holly-h4rt/kr0m1t3' && github.actor == 'holly-h4rt'
+    runs-on: kr0m1t3-local
     timeout-minutes: 1440
     steps:
       - name: Checkout
@@ -41,14 +44,15 @@ jobs:
         env:
           TARGETS: android
         run: |
-          test -n "$KROMITE_CI_BUILD" || { echo "KROMITE_CI_BUILD is not set on this runner"; exit 1; }
-          bash "$KROMITE_CI_BUILD" "$GITHUB_WORKSPACE" "$TARGETS" "$RUNNER_TEMP/kromite-artifacts"
+          BUILD_SCRIPT="${KR0M1T3_CI_BUILD:-${KROMITE_CI_BUILD:-}}"
+          test -n "$BUILD_SCRIPT" || { echo "KR0M1T3_CI_BUILD (or KROMITE_CI_BUILD) is not set on this runner"; exit 1; }
+          bash "$BUILD_SCRIPT" "$GITHUB_WORKSPACE" "$TARGETS" "$RUNNER_TEMP/kr0m1t3-artifacts"
 
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: kromite-android-${{ github.sha }}
-          path: ${{ runner.temp }}/kromite-artifacts/
+          name: kr0m1t3-android-${{ github.sha }}
+          path: ${{ runner.temp }}/kr0m1t3-artifacts/
           retention-days: 7
           compression-level: 0
           if-no-files-found: error

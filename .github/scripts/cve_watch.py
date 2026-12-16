@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Daily CVE watch for Kromite.
+"""Daily CVE watch for kr0m1t3.
 
-Compares the Chromium version Kromite is built on (build/RELEASE) with the
+Compares the Chromium version kr0m1t3 is built on (build/RELEASE) with the
 security fixes Google has published since, and opens or updates GitHub issues:
 
-- one tracking issue per Kromite version, listing the Chromium security fixes
-  Kromite does not have yet (new fixes are announced in a comment);
+- one tracking issue per kr0m1t3 version, listing the Chromium security fixes
+  kr0m1t3 does not have yet (new fixes are announced in a comment);
 - one issue per Chromium CVE that CISA lists as exploited in the wild and that
-  Kromite does not have yet.
+  kr0m1t3 does not have yet.
 
 Sources (public, no account needed):
 - Chrome Releases blog feed (CVE lists of stable updates);
@@ -27,10 +27,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-REPO = os.environ.get("GITHUB_REPOSITORY", "askanen/kromite")
+REPO = os.environ.get("GITHUB_REPOSITORY", "holly-h4rt/kr0m1t3")
 LABELS = ["Critical", "security", "chromium"]
-ASSIGNEE = "askanen"
-UA = {"User-Agent": "kromite-cve-watch"}
+ASSIGNEE = "holly-h4rt"
+UA = {"User-Agent": "kr0m1t3-cve-watch"}
 FEED = "https://chromereleases.googleblog.com/feeds/posts/default?max-results=100"
 HISTORY = ("https://versionhistory.googleapis.com/v1/chrome/platforms/{}/channels/stable/"
            "versions?order_by=version%20desc&pageSize=1")
@@ -140,34 +140,34 @@ def main():
     stable = stable_versions()
     missing = sorted(((c, f) for c, f in fixes.items() if vtuple(f[2]) > vtuple(current)),
                      key=lambda x: (SEVERITIES.get(x[1][0], 9), x[0]))
-    print(f"Kromite {current}; stable {stable}; {len(fixes)} CVEs in feed; {len(missing)} missing; "
+    print(f"kr0m1t3 {current}; stable {stable}; {len(fixes)} CVEs in feed; {len(missing)} missing; "
           f"{len(kev)} Chromium entries in KEV")
 
-    # 1. tracking issue for this Kromite version
+    # 1. tracking issue for this kr0m1t3 version
     if missing:
         marker = f"<!-- cve-watch:missing:{current} -->"
         stable_line = ", ".join(f"{p}: `{v}`" for p, v in stable.items())
-        body = (f"{marker}\nKromite is built on Chromium `{current}`. Google has published "
+        body = (f"{marker}\nkr0m1t3 is built on Chromium `{current}`. Google has published "
                 f"{len(missing)} security fixes since then (latest stable: {stable_line}).\n\n"
                 f"{table(missing, kev)}\n\nThis issue is updated by the daily CVE watch "
-                f"(`.github/workflows/cve-watch.yml`). Close it when a Kromite release ships a "
+                f"(`.github/workflows/cve-watch.yml`). Close it when a kr0m1t3 release ships a "
                 f"Chromium version that includes these fixes.\n<!-- cves:{','.join(c for c, _ in missing)} -->")
         issue = find_issue(marker)
         if issue is None:
-            create_issue(f"Kromite {current} is missing {len(missing)} Chromium security fixes", body, dry)
+            create_issue(f"kr0m1t3 {current} is missing {len(missing)} Chromium security fixes", body, dry)
         elif issue["state"] == "OPEN":
             old = set(re.search(r"<!-- cves:([^>]*) -->", issue["body"]).group(1).split(",")) \
                 if "<!-- cves:" in issue["body"] else set()
             new = [(c, f) for c, f in missing if c not in old]
             if new and not dry:
                 gh("issue", "edit", str(issue["number"]), "-R", REPO, "--title",
-                   f"Kromite {current} is missing {len(missing)} Chromium security fixes",
+                   f"kr0m1t3 {current} is missing {len(missing)} Chromium security fixes",
                    "--body-file", "-", input_text=body)
                 gh("issue", "comment", str(issue["number"]), "-R", REPO, "--body-file", "-",
                    input_text=f"@{ASSIGNEE} {len(new)} new security fixes:\n\n{table(new, kev)}")
             print(f"issue #{issue['number']}: {len(new)} new")
 
-    # 2. one issue per exploited-in-the-wild CVE that Kromite lacks
+    # 2. one issue per exploited-in-the-wild CVE that kr0m1t3 lacks
     for cve, (sev, desc, fixed_in, link) in missing:
         if cve not in kev:
             continue
@@ -176,11 +176,11 @@ def main():
             continue
         v = kev[cve]
         body = (f"{marker}\n**{cve}** is exploited in the wild (CISA KEV, added {v.get('dateAdded')}) "
-                f"and Kromite `{current}` does not have the fix.\n\n"
+                f"and kr0m1t3 `{current}` does not have the fix.\n\n"
                 f"- Severity: {sev}\n- {desc}\n- Fixed in Chromium [{fixed_in}]({link})\n"
-                f"- CISA: {v.get('vulnerabilityName', '')}\n\nShip a Kromite release on Chromium "
+                f"- CISA: {v.get('vulnerabilityName', '')}\n\nShip a kr0m1t3 release on Chromium "
                 f"`{fixed_in}` or later as soon as possible, or backport the fix.")
-        create_issue(f"{cve} exploited in the wild: fixed in Chromium {fixed_in}, not in Kromite", body, dry)
+        create_issue(f"{cve} exploited in the wild: fixed in Chromium {fixed_in}, not in kr0m1t3", body, dry)
 
 
 if __name__ == "__main__":

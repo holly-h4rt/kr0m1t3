@@ -94,9 +94,9 @@ if (target_os == "android") {
   target_os = "android" # fix traffic annotation auditor
   #enable_kythe_annotations = true
 
-  chrome_public_manifest_package = "org.askanen.kromite"
-  system_webview_package_name="org.askanen.kromite.webview" #"com.android.webview"
-  system_webview_shell_package_name="org.askanen.kromite.webview_shell"
+  chrome_public_manifest_package = "org.hollyh4rt.kr0m1t3"
+  system_webview_package_name="org.hollyh4rt.kr0m1t3.webview" #"com.android.webview"
+  system_webview_shell_package_name="org.hollyh4rt.kr0m1t3.webview_shell"
 
   chrome_pgo_phase = 2 # enable pgo
 
@@ -109,6 +109,10 @@ if (target_os == "android") {
   use_mlkit_for_aicore = false
 
   if (getenv("USE_KEYSTORE") != "") {
+    # Keystore file and alias are external build inputs kept under their
+    # kromite names: the alias lives inside the keystore, so renaming it would
+    # change the signing identity. Rename the alias with keytool and this
+    # block together when a new signing key is made.
     android_keystore_path = "/home/lg/working_dir/kromite.keystore"
     android_keystore_name = "kromite"
     android_keystore_password = getenv("KEYSTORE_PASSWORD")

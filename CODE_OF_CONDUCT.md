@@ -1,6 +1,6 @@
 # Code of conduct
 
-These rules apply everywhere in the Kromite repository: issues, pull requests, commits and Discussions.
+These rules apply everywhere in the kr0m1t3 repository: issues, pull requests, commits and Discussions.
 
 ## Rules
 
@@ -11,13 +11,13 @@ These rules apply everywhere in the Kromite repository: issues, pull requests, c
 3. **Search first.** Read the [FAQ](docs/FAQ.md) and look for an existing issue or discussion before posting.
 4. **Use the right place.** Bugs go in issues, with the template filled in. Questions go in Q&A, feature ideas in
    Ideas, translation work in Translations.
-5. **Stay on topic.** No spam, advertising, or posts unrelated to Kromite.
+5. **Stay on topic.** No spam, advertising, or posts unrelated to kr0m1t3.
 6. **Say when you used AI.** Content that looks generated and not reviewed is closed or removed, as in
    [CONTRIBUTING.md](CONTRIBUTING.md#ai-tools).
 7. **No illegal content**, including pirated software, malware and links to them.
 8. **Respect privacy.** Don't post other people's personal data. Check your own logs and screenshots before you
    share them.
-9. **Be patient.** Kromite is maintained by volunteers in their free time. Bumping a thread doesn't make a fix
+9. **Be patient.** kr0m1t3 is maintained by volunteers in their free time. Bumping a thread doesn't make a fix
    arrive sooner.
 
 ## Moderation

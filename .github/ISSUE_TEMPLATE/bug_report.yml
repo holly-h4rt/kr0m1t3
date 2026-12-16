@@ -1,5 +1,5 @@
 name: Bug report
-description: Create a Kromite bug report
+description: Create a kr0m1t3 bug report
 labels: ["bug"]
 body:
   - type: markdown
@@ -7,7 +7,7 @@ body:
       value: |
         Welcome! Thanks for taking the time to submit a bug report.
 
-        Please read [CONTRIBUTING.md](https://github.com/askanen/kromite/blob/master/CONTRIBUTING.md) first.
+        Please read [CONTRIBUTING.md](https://github.com/holly-h4rt/kr0m1t3/blob/master/CONTRIBUTING.md) first.
         If the bug also happens in the latest Cromite release, report it to [Cromite](https://github.com/uazo/cromite/issues) instead.
 
         Make sure you have acknowledged and completed this template before submitting your issue.
@@ -19,15 +19,15 @@ body:
     attributes:
       label: Preliminary checklist
       options:
-        - label: "I have read the [README](https://github.com/askanen/kromite/blob/master/README.md) and [CONTRIBUTING.md](https://github.com/askanen/kromite/blob/master/CONTRIBUTING.md)."
+        - label: "I have read the [README](https://github.com/holly-h4rt/kr0m1t3/blob/master/README.md) and [CONTRIBUTING.md](https://github.com/holly-h4rt/kr0m1t3/blob/master/CONTRIBUTING.md)."
           required: true
         - label: "I have searched the existing issues for my problem. This is a new ticket, NOT a duplicate or related to another open issue."
           required: true
-        - label: "I have read the [FAQs](https://github.com/askanen/kromite/blob/master/docs/FAQ.md)."
+        - label: "I have read the [FAQs](https://github.com/holly-h4rt/kr0m1t3/blob/master/docs/FAQ.md)."
           required: true
-        - label: "I have updated Kromite to the latest version. The bug is reproducible on this latest version."
+        - label: "I have updated kr0m1t3 to the latest version. The bug is reproducible on this latest version."
           required: true
-        - label: "This is a bug report about the Kromite browser; not the website nor anything else."
+        - label: "This is a bug report about the kr0m1t3 browser; not the website nor anything else."
           required: true
         - label: "If I used an AI tool to write this report, I say so below, and I have checked everything it wrote."
           required: true
@@ -51,7 +51,7 @@ body:
     attributes:
       label: Can the bug be reproduced with corresponding Chromium version?
       description: |
-          Please pick the same version of Chromium as Kromite
+          Please pick the same version of Chromium as kr0m1t3
           If the bug is reproducible then it might be a configuration issue or an upstream bug. Upstream bugs can be reported on the [Chromium issue tracker](https://bugs.chromium.org/p/chromium/issues/list) and
           do not forget to read [Chromium project bug reporting guidelines](https://www.chromium.org/for-testers/bug-reporting-guidelines) first.
 
@@ -79,10 +79,10 @@ body:
       required: true
       
   - type: input
-    id: kromite_version
+    id: kr0m1t3_version
     attributes:
-      label: Kromite version
-      description: What version of Kromite are you using? Please specify a single version e.g. `159.0.8154.59` not `latest`. If this is not the latest version then please update and retry before submitting this bug report.
+      label: kr0m1t3 version
+      description: What version of kr0m1t3 are you using? Please specify a single version e.g. `159.0.8154.59` not `latest`. If this is not the latest version then please update and retry before submitting this bug report.
     validations:
       required: true
 
@@ -192,7 +192,7 @@ body:
         2. Yes, I have attached the crash report dump that I downloaded from `chrome://crashes`
         3. Yes, I have copy/pasted the crash dump
       placeholder: |
-        Drag the crash report dump here to attach it or paste the logcat dump individuated with `adb logcat | grep -E '( cr_|kromite|chromium)'`.
+        Drag the crash report dump here to attach it or paste the logcat dump individuated with `adb logcat | grep -E '( cr_|kr0m1t3|chromium)'`.
     validations:
       required: true
 

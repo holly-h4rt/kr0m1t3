@@ -1,0 +1,55 @@
+From: askanen <hello@askanen.ch>
+Date: Sun, 13 Dec 2026 00:30:00 +0000
+Subject: Fix the default setting of Cromite site settings
+
+Since Chromium 159, settings-category-default-radio-group stores its
+value in a synthetic pref, and PrefService only accepts the synthetic
+prefs of a fixed list of categories. The categories added by Cromite
+(WebGL, WebRTC, JavaScript JIT, timezone override, viewport...) are not
+in that list: on chrome://settings/content/<category>, no option is
+selected, the PrefService assertions fail and choosing an option does
+not change the default (holly-h4rt/kr0m1t3#7).
+
+Register a synthetic pref for every Cromite category too.
+
+License: GPL-2.0-or-later - https://spdx.org/licenses/GPL-2.0-or-later.html
+---
+ chrome/browser/resources/settings_shared/prefs2/pref_service.ts | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/resources/settings_shared/prefs2/pref_service.ts b/chrome/browser/resources/settings_shared/prefs2/pref_service.ts
+--- a/chrome/browser/resources/settings_shared/prefs2/pref_service.ts
++++ b/chrome/browser/resources/settings_shared/prefs2/pref_service.ts
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ import {assert} from 'chrome://resources/js/assert.js';
++import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+ 
+ import {deepEqual} from '../prefs/equality_comparators.js';
+ 
+@@ -54,9 +55,22 @@ const CATEGORY_DEFAULT_SYNTHETIC_PREFS: string[] = [
+   'window-management',
+ ];
+ 
++// Cromite site settings (br_cs_* strings, see settings_localized_strings_provider.cc)
++// also use settings-category-default-radio-group.
++function getCromiteCategories(): string[] {
++  if (!loadTimeData.isInitialized() || !loadTimeData.valueExists('br_cs_count')) {
++    return [];
++  }
++  const names: string[] = [];
++  for (let i = 0; i < loadTimeData.getInteger('br_cs_count'); i++) {
++    names.push(JSON.parse(loadTimeData.getString(`br_cs_${i}`))['name']);
++  }
++  return names;
++}
++
+ function getSyntheticPrefs(): chrome.settingsPrivate.PrefObject[] {
+   return [
+-    ...CATEGORY_DEFAULT_SYNTHETIC_PREFS.map(
++    ...[...new Set([...CATEGORY_DEFAULT_SYNTHETIC_PREFS, ...getCromiteCategories()])].map(
+         category => ({
+           key: `synthetic.settings.category_default.${category}`,
+           type: chrome.settingsPrivate.PrefType.STRING,
+--
