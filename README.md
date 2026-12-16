@@ -10,7 +10,7 @@ based on [Cromite](https://github.com/uazo/cromite) by uazo, the successor of [B
 kr0m1t3 is built and supported on **Android arm64** only. There are no Linux, Windows, Android arm32 or Android x64 builds.
 
 <a href="https://github.com/holly-h4rt/kr0m1t3/releases/latest"><img src="https://img.shields.io/github/v/release/holly-h4rt/kr0m1t3?label=release&color=e6b012" alt="current kr0m1t3 release" /></a>
-<img src="https://img.shields.io/badge/Chromium-159.0.8154.59-4285f4" alt="Chromium version" />
+<img src="https://img.shields.io/badge/Chromium-159.0.8154.107-4285f4" alt="Chromium version" />
 <a href="https://github.com/uazo/cromite"><img src="https://img.shields.io/badge/based%20on-Cromite-5e9a42" alt="based on Cromite" /></a>
 <a href="./LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="license" /></a>
 
@@ -31,7 +31,7 @@ The two browsers never share a profile, and kr0m1t3 does not import anything fro
 
 | | Cromite | kr0m1t3 |
 |---|---|---|
-| Chromium base | 153 | 159.0.8154.59 |
+| Chromium base | 153 | 159.0.8154.107 |
 | Android package | `org.cromite.cromite` | `org.hollyh4rt.kr0m1t3` |
 | Updates, filters and help | `uazo/cromite` | `holly-h4rt/kr0m1t3` |
 | Default search engine | Google | DuckDuckGo |
