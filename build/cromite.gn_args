@@ -1,5 +1,9 @@
-# Android arm64 only: the build workflow sets target_os = "android" and
-# target_cpu = "arm64" on the gn command line.
+# kr0m1t3 is built for Android arm64 only. The build workflows also pass these
+# two arguments on the gn command line; setting them here keeps every other way
+# of invoking gn on the same target.
+target_os = "android"
+target_cpu = "arm64"
+
 android_channel="stable"
 blink_symbol_level=1
 build_contextual_search=false
