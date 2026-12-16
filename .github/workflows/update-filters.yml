@@ -35,14 +35,29 @@ jobs:
           persist-credentials: false
 
       # -------------------------------
-      # Checkout pages branch
+      # Checkout pages branch (created by the next step on the first run)
       # -------------------------------
       - name: Checkout pages branch
+        id: pages_branch
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: pages
           path: pages
           fetch-depth: 1
+
+      - name: Create the pages branch if it does not exist
+        if: steps.pages_branch.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q pages
+          cd pages
+          git checkout -q -b pages
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -c user.name=github-actions -c user.email=github-actions@github.com \
+              commit -q --allow-empty -m "Create the pages branch"
+          git push origin pages
 
       # -------------------------------
       # Download filter lists. Each list is checked on its own: when a download
