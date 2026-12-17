@@ -1,8 +1,8 @@
 [Adblock Plus 3.1]
-! Checksum: WAoycs5jcGF8mAk2nM9xkg
-! Version: 202612161932
+! Checksum: i5KFBi+UVjv+T37EsratBA
+! Version: 202612170452
 ! Title: ABP filters
-! Last modified: 16 Dec 2026 19:32 UTC
+! Last modified: 17 Dec 2026 04:52 UTC
 ! Expires: 1 hours (update frequency)
 ! Homepage: https://gitlab.com/eyeo/anti-cv/abp-filters-anti-cv
 !
@@ -1057,6 +1057,7 @@ marketwatch.com#$#hide-if-contains-visible-text /Advertisement/ 'div[class^="con
 ||giftedlemon.com^
 ||gladeriver.pro^
 ||gladlythattoady.com^
+||glitterpumps.com^
 ||gloriousacorn.com^
 ||gloriousalder.com^
 ||gloriousberry.info^
@@ -1267,6 +1268,7 @@ marketwatch.com#$#hide-if-contains-visible-text /Advertisement/ 'div[class^="con
 ||mechanicallydrug.com^
 ||mehcleverly.com^
 ||mehpfftjoy.com^
+||mercurymouth.com^
 ||meritvainlydarn.com^
 ||merrilyoval.com^
 ||m.funandnews.de^
